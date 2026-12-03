@@ -1,0 +1,6 @@
+{
+  "name": "Nous One TV",
+  "description": "Platform berita digital dan live streaming televisi Nous One TV — Berpikir Tajam, Mengungkap Kebenaran.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

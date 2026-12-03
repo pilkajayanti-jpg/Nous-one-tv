@@ -1,0 +1,544 @@
+package com.example
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Create
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.R
+import com.example.data.model.ThemeMode
+import com.example.data.model.UiState
+import com.example.data.repository.NousOneRepository
+import com.example.data.repository.ThemePreferencesRepository
+import com.example.ui.components.NousOneTopAppBar
+import com.example.ui.screens.AnalyticsDashboardScreen
+import com.example.ui.screens.ArticleDetailScreen
+import com.example.ui.screens.CategoriesScreen
+import com.example.ui.screens.EditorialBoxTab
+import com.example.ui.screens.GoogleSignInDialog
+import com.example.ui.screens.HomeNewsScreen
+import com.example.ui.screens.LiveStreamScreen
+import com.example.ui.screens.NotificationsBottomSheet
+import com.example.ui.screens.ProfileSettingsDialog
+import com.example.ui.screens.StudioRedaksiScreen
+import com.example.ui.theme.NousOneTvTheme
+import com.example.ui.viewmodel.NousOneViewModel
+import com.example.util.NotificationHelper
+import com.example.util.attemptAutoSignIn
+import com.example.util.signOut
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private val pendingDeepLinkUri = MutableStateFlow<Uri?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        NotificationHelper.ensureChannel(this)
+        pendingDeepLinkUri.value = intent?.data
+        setContent {
+            val themePrefs = remember(applicationContext) {
+                ThemePreferencesRepository(applicationContext)
+            }
+            val themeMode by themePrefs.themeModeFlow.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+            val isDark = when (themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            NousOneTvTheme(darkTheme = isDark) {
+                AppNavigation(
+                    themePrefs = themePrefs,
+                    deepLinkUriFlow = pendingDeepLinkUri.asStateFlow(),
+                    onClearDeepLink = { pendingDeepLinkUri.value = null }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingDeepLinkUri.value = intent.data
+    }
+}
+
+private fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
+    val listener = FirebaseAuth.AuthStateListener { auth ->
+        trySend(auth.currentUser)
+    }
+    addAuthStateListener(listener)
+    awaitClose { removeAuthStateListener(listener) }
+}
+
+private enum class MainDestination(
+    val label: String,
+    val icon: ImageVector,
+    val tag: String
+) {
+    HOME("Beranda", Icons.Default.Newspaper, "nav_home"),
+    LIVE("Live TV", Icons.Default.LiveTv, "nav_live"),
+    CATEGORIES("Kategori", Icons.Default.Category, "nav_categories"),
+    EDITORIAL_BOX("Redaksi", Icons.Default.Info, "nav_editorial_box"),
+    STUDIO("Redaksi", Icons.Default.Create, "nav_studio"),
+    ANALYTICS("Statistik", Icons.Default.Analytics, "nav_analytics")
+}
+
+@Composable
+fun AppNavigation(
+    themePrefs: ThemePreferencesRepository,
+    deepLinkUriFlow: StateFlow<Uri?>,
+    onClearDeepLink: () -> Unit,
+    auth: FirebaseAuth = Firebase.auth
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val user = currentUser
+
+    LaunchedEffect(Unit) {
+        if (auth.currentUser == null) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {},
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
+    }
+
+    val sessionKey = user?.uid ?: "guest"
+    key(sessionKey) {
+        val viewModel: NousOneViewModel = viewModel(
+            key = sessionKey,
+            factory = viewModelFactory {
+                initializer {
+                    val app = checkNotNull(this[APPLICATION_KEY])
+                    val dbId = app.getString(R.string.firestore_database_id)
+                    val db = FirebaseFirestore.getInstance(dbId)
+                    NousOneViewModel(
+                        repository = NousOneRepository(db),
+                        themePrefs = themePrefs,
+                        currentUserId = user?.uid,
+                        currentUserName = user?.displayName ?: "Pembaca Nous One",
+                        currentUserEmail = user?.email ?: "",
+                        currentUserPhotoUrl = user?.photoUrl?.toString()
+                    )
+                }
+            }
+        )
+        MainNousOneShell(
+            viewModel = viewModel,
+            deepLinkUriFlow = deepLinkUriFlow,
+            onClearDeepLink = onClearDeepLink
+        )
+    }
+}
+
+@Composable
+private fun MainNousOneShell(
+    viewModel: NousOneViewModel,
+    deepLinkUriFlow: StateFlow<Uri?>,
+    onClearDeepLink: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val articlesState by viewModel.articlesState.collectAsStateWithLifecycle()
+    val myArticlesState by viewModel.myArticlesState.collectAsStateWithLifecycle()
+    val categoriesState by viewModel.categoriesState.collectAsStateWithLifecycle()
+    val myCategoriesState by viewModel.myCategoriesState.collectAsStateWithLifecycle()
+    val liveChannelsState by viewModel.liveChannelsState.collectAsStateWithLifecycle()
+    val activeAdsState by viewModel.activeAdsState.collectAsStateWithLifecycle()
+    val myAdsState by viewModel.myAdsState.collectAsStateWithLifecycle()
+    val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
+    val moderationCommentsState by viewModel.moderationCommentsState.collectAsStateWithLifecycle()
+    val userProfileState by viewModel.userProfileState.collectAsStateWithLifecycle()
+    val bookmarksState by viewModel.bookmarksState.collectAsStateWithLifecycle()
+    val selectedArticleCommentsState by viewModel.selectedArticleCommentsState.collectAsStateWithLifecycle()
+
+    val selectedCategoryId by viewModel.selectedCategoryId.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val showBookmarksOnly by viewModel.showBookmarksOnly.collectAsStateWithLifecycle()
+    val selectedArticleId by viewModel.selectedArticleId.collectAsStateWithLifecycle()
+    val selectedChannelId by viewModel.selectedChannelId.collectAsStateWithLifecycle()
+    val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val pushAlertsEnabled by viewModel.pushAlertsEnabled.collectAsStateWithLifecycle()
+    val lastNotifiedId by viewModel.lastNotifiedId.collectAsStateWithLifecycle()
+
+    var currentTabIndex by remember { mutableIntStateOf(0) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showProfileDialog by remember { mutableStateOf(false) }
+    var showSignInDialog by remember { mutableStateOf(false) }
+
+    val incomingDeepLink by deepLinkUriFlow.collectAsStateWithLifecycle()
+
+    LaunchedEffect(viewModel) {
+        viewModel.snackbarEvents.collectLatest { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.authPromptEvents.collectLatest {
+            showSignInDialog = true
+        }
+    }
+
+    val destinations = remember(viewModel.isSignedIn) {
+        if (viewModel.isSignedIn) {
+            listOf(
+                MainDestination.HOME,
+                MainDestination.LIVE,
+                MainDestination.CATEGORIES,
+                MainDestination.STUDIO,
+                MainDestination.ANALYTICS
+            )
+        } else {
+            listOf(
+                MainDestination.HOME,
+                MainDestination.LIVE,
+                MainDestination.CATEGORIES,
+                MainDestination.EDITORIAL_BOX
+            )
+        }
+    }
+
+    LaunchedEffect(incomingDeepLink) {
+        val uri = incomingDeepLink ?: return@LaunchedEffect
+        val articleParam = uri.getQueryParameter("artikel")
+            ?: uri.pathSegments.dropWhile { it != "artikel" }.getOrNull(1)
+            ?: if (uri.host == "artikel") uri.pathSegments.firstOrNull() else null
+        val liveParam = uri.getQueryParameter("live")
+            ?: uri.pathSegments.dropWhile { it != "live" }.getOrNull(1)
+            ?: if (uri.host == "live") uri.pathSegments.firstOrNull() else null
+
+        if (!articleParam.isNullOrBlank()) {
+            viewModel.openArticle(articleParam)
+            onClearDeepLink()
+        } else if (!liveParam.isNullOrBlank()) {
+            viewModel.closeArticle()
+            viewModel.selectLiveChannel(liveParam)
+            val liveIdx = destinations.indexOf(MainDestination.LIVE)
+            if (liveIdx >= 0) currentTabIndex = liveIdx
+            onClearDeepLink()
+        }
+    }
+
+    // Trigger real local Android push notification when a brand-new breaking alert arrives
+    val latestNotif = (notificationsState as? UiState.Success)?.data?.firstOrNull()
+    LaunchedEffect(latestNotif?.id, pushAlertsEnabled) {
+        if (pushAlertsEnabled && latestNotif != null && latestNotif.id != lastNotifiedId) {
+            NotificationHelper.showBreakingNewsNotification(
+                context = context,
+                notificationId = latestNotif.id.hashCode(),
+                title = latestNotif.title,
+                body = latestNotif.body,
+                category = latestNotif.categoryName
+            )
+            viewModel.markNotificationDisplayed(latestNotif.id)
+        }
+    }
+
+    val allArticles = (articlesState as? UiState.Success)?.data ?: emptyList()
+    val activeArticle = remember(allArticles, selectedArticleId) {
+        selectedArticleId?.let { id -> allArticles.firstOrNull { it.id == id } }
+    }
+    val activeAds = (activeAdsState as? UiState.Success)?.data ?: emptyList()
+    val bookmarks = (bookmarksState as? UiState.Success)?.data ?: emptyList()
+    val unreadNotificationsCount = (notificationsState as? UiState.Success)?.data?.size ?: 0
+
+    if (activeArticle != null) {
+        ArticleDetailScreen(
+            article = activeArticle,
+            commentsState = selectedArticleCommentsState,
+            activeAds = activeAds,
+            isBookmarked = bookmarks.any { it.articleId == activeArticle.id },
+            isSubmittingComment = isSubmitting,
+            isSignedIn = viewModel.isSignedIn,
+            onRequireSignIn = { viewModel.requestSignInPrompt() },
+            onBack = { viewModel.closeArticle() },
+            onLike = { viewModel.likeArticle(activeArticle.id) },
+            onToggleBookmark = {
+                viewModel.toggleBookmark(
+                    activeArticle,
+                    bookmarks.any { it.articleId == activeArticle.id }
+                )
+            },
+            onShare = { viewModel.recordShare(activeArticle.id) },
+            onCopyLink = { _, _ -> },
+            onSubmitComment = { text, clear -> viewModel.submitComment(activeArticle, text, clear) },
+            onFlagComment = { commentId -> viewModel.flagComment(commentId) },
+            onAdImpression = { adId -> viewModel.recordAdImpression(adId) },
+            onAdClick = { ad -> viewModel.recordAdClick(ad.id) }
+        )
+    } else {
+        val safeTabIndex = currentTabIndex.coerceIn(0, destinations.lastIndex)
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isCompactWidth = maxWidth < 600.dp
+
+            Scaffold(
+                contentWindowInsets = WindowInsets.safeDrawing,
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                topBar = {
+                    NousOneTopAppBar(
+                        unreadNotifications = unreadNotificationsCount,
+                        isSignedIn = viewModel.isSignedIn,
+                        onNotificationsClick = { showNotificationsSheet = true },
+                        onLiveQuickClick = {
+                            val liveIdx = destinations.indexOf(MainDestination.LIVE)
+                            if (liveIdx >= 0) currentTabIndex = liveIdx
+                        },
+                        onProfileClick = {
+                            if (viewModel.isSignedIn) {
+                                showProfileDialog = true
+                            } else {
+                                showSignInDialog = true
+                            }
+                        }
+                    )
+                },
+                bottomBar = {
+                    if (isCompactWidth) {
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                            destinations.forEachIndexed { index, dest ->
+                                NavigationBarItem(
+                                    selected = safeTabIndex == index,
+                                    onClick = { currentTabIndex = index },
+                                    icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                    label = { Text(dest.label, maxLines = 1) },
+                                    modifier = Modifier.testTag(dest.tag)
+                                )
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (!isCompactWidth) {
+                        NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                            destinations.forEachIndexed { index, dest ->
+                                NavigationRailItem(
+                                    selected = safeTabIndex == index,
+                                    onClick = { currentTabIndex = index },
+                                    icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                    label = { Text(dest.label) },
+                                    modifier = Modifier.testTag(dest.tag)
+                                )
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                        when (destinations[safeTabIndex]) {
+                            MainDestination.HOME -> HomeNewsScreen(
+                                articlesState = articlesState,
+                                categoriesState = categoriesState,
+                                adsState = activeAdsState,
+                                channelsState = liveChannelsState,
+                                bookmarksState = bookmarksState,
+                                selectedCategoryId = selectedCategoryId,
+                                searchQuery = searchQuery,
+                                showBookmarksOnly = showBookmarksOnly,
+                                isSignedIn = viewModel.isSignedIn,
+                                onSelectCategory = viewModel::selectCategory,
+                                onSearchQueryChange = viewModel::updateSearchQuery,
+                                onToggleBookmarksOnly = viewModel::toggleBookmarksFilter,
+                                onOpenArticle = { art -> viewModel.openArticle(art.id) },
+                                onToggleBookmark = viewModel::toggleBookmark,
+                                onShareArticle = { art -> viewModel.recordShare(art.id) },
+                                onCopyArticleLink = {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Tautan berita berhasil disalin!")
+                                    }
+                                },
+                                onAdImpression = viewModel::recordAdImpression,
+                                onAdClick = { ad -> viewModel.recordAdClick(ad.id) },
+                                onOpenLiveTab = {
+                                    val liveIdx = destinations.indexOf(MainDestination.LIVE)
+                                    if (liveIdx >= 0) currentTabIndex = liveIdx
+                                }
+                            )
+
+                            MainDestination.LIVE -> LiveStreamScreen(
+                                channelsState = liveChannelsState,
+                                selectedChannelId = selectedChannelId,
+                                activeAds = activeAds,
+                                currentUserId = viewModel.currentUserId ?: "",
+                                onSelectChannel = viewModel::selectLiveChannel,
+                                onUpdateChannel = viewModel::updateLiveChannelInfo,
+                                onAdImpression = viewModel::recordAdImpression,
+                                onAdClick = { ad -> viewModel.recordAdClick(ad.id) },
+                                onCopyLiveLink = {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Link siaran langsung berhasil disalin!")
+                                    }
+                                }
+                            )
+
+                            MainDestination.CATEGORIES -> CategoriesScreen(
+                                categoriesState = categoriesState,
+                                myCategoriesState = myCategoriesState,
+                                articlesState = articlesState,
+                                currentUserId = viewModel.currentUserId,
+                                isSignedIn = viewModel.isSignedIn,
+                                onRequireSignIn = { viewModel.requestSignInPrompt() },
+                                onSelectCategoryToRead = { catId ->
+                                    viewModel.selectCategory(catId)
+                                    val homeIdx = destinations.indexOf(MainDestination.HOME)
+                                    if (homeIdx >= 0) currentTabIndex = homeIdx
+                                },
+                                onCreateCategory = viewModel::createCategory,
+                                onToggleCategoryActive = viewModel::toggleCategoryActive,
+                                onDeleteCategory = viewModel::deleteCategory
+                            )
+
+                            MainDestination.EDITORIAL_BOX -> EditorialBoxTab()
+
+                            MainDestination.STUDIO -> StudioRedaksiScreen(
+                                categoriesState = categoriesState,
+                                myArticlesState = myArticlesState,
+                                publishedArticlesState = articlesState,
+                                moderationCommentsState = moderationCommentsState,
+                                myAdsState = myAdsState,
+                                isSubmitting = isSubmitting,
+                                isSignedIn = viewModel.isSignedIn,
+                                onRequireSignIn = { viewModel.requestSignInPrompt() },
+                                onPublishArticle = viewModel::publishArticle,
+                                onUpdateArticle = viewModel::updateArticle,
+                                onUpdateArticleStatus = viewModel::updateArticleStatus,
+                                onDeleteArticle = viewModel::deleteArticle,
+                                onOpenArticlePreview = { art -> viewModel.openArticle(art.id) },
+                                onCopyArticleLink = {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Tautan berita berhasil disalin!")
+                                    }
+                                },
+                                onModerateComment = viewModel::moderateComment,
+                                onDeleteComment = viewModel::deleteComment,
+                                onCreateAdCampaign = viewModel::createAdCampaign,
+                                onToggleAdActive = viewModel::toggleAdActive
+                            )
+
+                            MainDestination.ANALYTICS -> AnalyticsDashboardScreen(
+                                articlesState = articlesState,
+                                adsState = activeAdsState,
+                                channelsState = liveChannelsState
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showNotificationsSheet) {
+        NotificationsBottomSheet(
+            notificationsState = notificationsState,
+            isSignedIn = viewModel.isSignedIn,
+            onRequireSignIn = {
+                showNotificationsSheet = false
+                viewModel.requestSignInPrompt()
+            },
+            onDismiss = { showNotificationsSheet = false },
+            onSendBreakingNotification = viewModel::sendBreakingNotification,
+            onOpenArticleById = { artId -> viewModel.openArticle(artId) }
+        )
+    }
+
+    if (showProfileDialog && viewModel.isSignedIn) {
+        ProfileSettingsDialog(
+            displayName = viewModel.currentUserName,
+            email = viewModel.currentUserEmail,
+            userProfileState = userProfileState,
+            themeMode = themeMode,
+            pushAlertsEnabled = pushAlertsEnabled,
+            bookmarksCount = bookmarks.size,
+            onThemeModeChange = viewModel::setThemeMode,
+            onPushAlertsChange = viewModel::setPushAlertsEnabled,
+            onSignOut = {
+                showProfileDialog = false
+                signOut(credentialManager, scope)
+            },
+            onDismiss = { showProfileDialog = false }
+        )
+    }
+
+    if (showSignInDialog) {
+        GoogleSignInDialog(
+            themeMode = themeMode,
+            onThemeModeChange = viewModel::setThemeMode,
+            onAuthSuccess = { showSignInDialog = false },
+            onDismiss = { showSignInDialog = false }
+        )
+    }
+}

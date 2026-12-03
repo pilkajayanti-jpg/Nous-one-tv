@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Nous One TV</string>
+    <string name="tagline">Berpikir Tajam, Mengungkap Kebenaran.</string>
+    <string name="sign_in_google">Masuk dengan Google</string>
+    <string name="sign_out">Keluar Akun</string>
+    <string name="nav_home">Beranda</string>
+    <string name="nav_live">Live TV</string>
+    <string name="nav_categories">Kategori</string>
+    <string name="nav_studio">Redaksi &amp; Upload</string>
+    <string name="nav_analytics">Statistik</string>
+    <string name="breaking_news">BREAKING NEWS</string>
+    <string name="live_badge">LIVE</string>
+    <string name="advertorial_badge">ADVERTORIAL</string>
+    <string name="sponsored_badge">IKLAN BERBAYAR</string>
+    <string name="editorial_box_title">Box Redaksi Nous One TV</string>
+</resources>

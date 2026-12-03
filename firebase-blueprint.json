@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated reader, journalist, or editor profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "Display name." },
+        "email": { "type": "string", "description": "Verified email address." },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL." },
+        "role": { "type": "string", "enum": ["reader", "editor", "admin"], "description": "Access role." },
+        "articlesReadCount": { "type": "integer", "description": "Total articles read by user." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "role", "articlesReadCount", "createdAt", "updatedAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "User saved article bookmark.",
+      "type": "object",
+      "properties": {
+        "articleId": { "type": "string", "description": "Referenced article ID." },
+        "title": { "type": "string", "description": "Snapshot title of the article." },
+        "categoryName": { "type": "string", "description": "Category label." },
+        "authorName": { "type": "string", "description": "Author name." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["articleId", "title", "categoryName", "authorName", "createdAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "News rubric or category managed in the portal.",
+      "type": "object",
+      "properties": {
+        "createdBy": { "type": "string", "description": "UID of creator." },
+        "name": { "type": "string", "description": "Display name of category." },
+        "slug": { "type": "string", "description": "URL-friendly slug." },
+        "colorHex": { "type": "string", "description": "Accent color hex." },
+        "active": { "type": "boolean", "description": "Whether category is active." },
+        "sortOrder": { "type": "integer", "description": "Display sort priority." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["createdBy", "name", "slug", "colorHex", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "News article, headline, or paid advertorial.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "description": "UID of author." },
+        "authorName": { "type": "string", "description": "Byline name." },
+        "title": { "type": "string", "description": "Article headline." },
+        "summary": { "type": "string", "description": "Lead paragraph or excerpt." },
+        "content": { "type": "string", "description": "Full editorial body text." },
+        "categoryId": { "type": "string", "description": "Category ID." },
+        "categoryName": { "type": "string", "description": "Category display name." },
+        "articleType": { "type": "string", "enum": ["headline", "news", "advertorial"], "description": "Editorial or sponsored type." },
+        "status": { "type": "string", "enum": ["published", "draft", "archived"], "description": "Publication state." },
+        "sponsorName": { "type": "string", "description": "Optional sponsor name for advertorials." },
+        "sponsorCtaUrl": { "type": "string", "description": "Optional sponsor link for advertorials." },
+        "imageData": { "type": "string", "description": "Optional HTTPS image URL or compressed Base64 data URI." },
+        "videoStreamUrl": { "type": "string", "description": "Optional related video URL." },
+        "readMinutes": { "type": "integer", "description": "Estimated read duration in minutes." },
+        "viewsCount": { "type": "integer", "description": "Total article views." },
+        "likesCount": { "type": "integer", "description": "Total article likes." },
+        "sharesCount": { "type": "integer", "description": "Total social shares." },
+        "commentsCount": { "type": "integer", "description": "Total comments." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "authorId", "authorName", "title", "summary", "content",
+        "categoryId", "categoryName", "articleType", "status",
+        "readMinutes", "viewsCount", "likesCount", "sharesCount", "commentsCount",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Reader comment subject to moderation.",
+      "type": "object",
+      "properties": {
+        "articleId": { "type": "string", "description": "Target article ID." },
+        "articleAuthorId": { "type": "string", "description": "Denormalized author UID of the article for moderation." },
+        "userId": { "type": "string", "description": "Commenter UID." },
+        "authorName": { "type": "string", "description": "Commenter display name." },
+        "content": { "type": "string", "description": "Comment body." },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"], "description": "Moderation status." },
+        "flaggedCount": { "type": "integer", "description": "Number of user flags." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["articleId", "articleAuthorId", "userId", "authorName", "content", "status", "flaggedCount", "createdAt", "updatedAt"]
+    },
+    "AdCampaign": {
+      "title": "AdCampaign",
+      "description": "Responsive ad banner or paid advertorial campaign.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Campaign owner UID." },
+        "sponsorName": { "type": "string", "description": "Sponsor brand name." },
+        "title": { "type": "string", "description": "Campaign headline." },
+        "description": { "type": "string", "description": "Campaign copy." },
+        "ctaLabel": { "type": "string", "description": "Call-to-action button label." },
+        "targetUrl": { "type": "string", "description": "Landing URL." },
+        "imageData": { "type": "string", "description": "Optional creative image URL or Base64 data URI." },
+        "placement": { "type": "string", "enum": ["feed", "banner", "player"], "description": "Placement slot." },
+        "adType": { "type": "string", "enum": ["banner", "advertorial"], "description": "Ad format." },
+        "active": { "type": "boolean", "description": "Whether campaign is live." },
+        "impressions": { "type": "integer", "description": "Recorded impressions." },
+        "clicks": { "type": "integer", "description": "Recorded clicks." },
+        "budgetLabel": { "type": "string", "description": "Display budget or package label." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["ownerId", "sponsorName", "title", "description", "ctaLabel", "targetUrl", "placement", "adType", "active", "impressions", "clicks", "budgetLabel", "createdAt", "updatedAt"]
+    },
+    "LiveChannel": {
+      "title": "LiveChannel",
+      "description": "Live TV broadcast channel metadata and stream URL.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Channel operator UID." },
+        "name": { "type": "string", "description": "Channel name." },
+        "programTitle": { "type": "string", "description": "Current program title." },
+        "programHost": { "type": "string", "description": "Anchor or host name." },
+        "streamUrl": { "type": "string", "description": "HLS or MP4 stream URL." },
+        "tickerText": { "type": "string", "description": "Breaking news ticker text." },
+        "scheduleSummary": { "type": "string", "description": "Program schedule summary." },
+        "viewerCount": { "type": "integer", "description": "Current live viewers." },
+        "live": { "type": "boolean", "description": "Whether stream is currently broadcasting." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["ownerId", "name", "programTitle", "programHost", "streamUrl", "tickerText", "scheduleSummary", "viewerCount", "live", "createdAt", "updatedAt"]
+    },
+    "NewsNotification": {
+      "title": "NewsNotification",
+      "description": "Real-time breaking news push notification entry.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "description": "Author/dispatcher UID." },
+        "title": { "type": "string", "description": "Notification headline." },
+        "body": { "type": "string", "description": "Notification summary." },
+        "categoryName": { "type": "string", "description": "Category tag." },
+        "articleId": { "type": "string", "description": "Optional target article ID." },
+        "active": { "type": "boolean", "description": "Whether notification is active." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["senderId", "title", "body", "categoryName", "active", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles."
+    },
+    "/users/{userId}/bookmarks/{articleId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "User saved bookmarks."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Managed news categories."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "Published news, headlines, and paid advertorials."
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Moderated reader comments linked to articles."
+    },
+    "/ads/{adId}": {
+      "schema": { "$ref": "#/entities/AdCampaign" },
+      "description": "Responsive native ad banners and advertorial campaigns."
+    },
+    "/live_channels/{channelId}": {
+      "schema": { "$ref": "#/entities/LiveChannel" },
+      "description": "Live TV streaming channels and tickers."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NewsNotification" },
+      "description": "Real-time breaking news alerts."
+    }
+  }
+}

@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nous One TV — Portal Berita &amp; Siaran Langsung</title>
+  <meta name="description" content="Berpikir Tajam, Mengungkap Kebenaran. Baca berita utama, tonton video liputan, dan saksikan Live TV Nous One TV langsung di browser tanpa perlu unduh aplikasi." />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+  <style>
+    :root {
+      --navy: #071936;
+      --navy-deep: #0b2550;
+      --cyan: #00b4d8;
+      --red: #e50914;
+      --gold: #f59e0b;
+      --bg: #f4f7fb;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+    }
+    html.dark {
+      --bg: #070e1c;
+      --surface: #0f1b33;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #1e293b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    header {
+      background: var(--navy);
+      color: #fff;
+      padding: 12px 16px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      border-bottom: 2px solid var(--cyan);
+    }
+    .header-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      text-decoration: none;
+      color: #fff;
+    }
+    .brand-badge {
+      background: var(--red);
+      color: #fff;
+      font-weight: 800;
+      font-size: 12px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.5px;
+    }
+    .brand-title { font-size: 19px; font-weight: 800; letter-spacing: 0.4px; }
+    .brand-title span { color: var(--cyan); }
+    .nav-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .btn {
+      border: 0;
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-cyan { background: var(--cyan); color: var(--navy); }
+    .btn-red { background: var(--red); color: #fff; }
+    .btn-ghost { background: rgba(255,255,255,0.12); color: #fff; }
+    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    .ticker {
+      background: var(--navy-deep);
+      color: #fff;
+      font-size: 13px;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      overflow: hidden;
+    }
+    .ticker-tag {
+      background: var(--red);
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .container {
+      max-width: 960px;
+      margin: 18px auto 48px;
+      padding: 0 16px;
+    }
+    .cats {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+    }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .chip.active { background: var(--cyan); color: var(--navy); border-color: var(--cyan); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 16px;
+      box-shadow: 0 2px 10px rgba(7, 25, 54, 0.05);
+    }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+    @media (min-width: 720px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+    .article-card { cursor: pointer; transition: transform 0.12s ease; }
+    .article-card:hover { transform: translateY(-2px); }
+    .meta-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      background: rgba(0, 180, 216, 0.15);
+      color: var(--cyan);
+      font-weight: 700;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      text-transform: uppercase;
+    }
+    .pill-video { background: var(--red); color: #fff; }
+    .pill-adv { background: rgba(245, 158, 11, 0.2); color: var(--gold); }
+    h1 { font-size: 26px; line-height: 1.25; margin-bottom: 10px; }
+    h2 { font-size: 18px; line-height: 1.35; margin-bottom: 6px; }
+    .summary {
+      background: rgba(0, 180, 216, 0.08);
+      border-left: 4px solid var(--cyan);
+      padding: 12px 14px;
+      border-radius: 8px;
+      margin: 14px 0;
+      font-weight: 500;
+    }
+    .video-wrap {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 14px;
+      overflow: hidden;
+      margin: 12px 0;
+    }
+    video { width: 100%; height: 100%; display: block; }
+    .hero-img {
+      width: 100%;
+      max-height: 360px;
+      object-fit: cover;
+      border-radius: 14px;
+      margin: 12px 0;
+    }
+    .article-body { white-space: pre-line; font-size: 16px; margin-bottom: 18px; }
+    .share-bar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 24px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--navy);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      display: none;
+      z-index: 50;
+      border: 1px solid var(--cyan);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <a class="brand" href="?" onclick="navigateHome(event)">
+        <span class="brand-badge">TV</span>
+        <div class="brand-title">NOUS ONE <span>TV</span></div>
+      </a>
+      <div class="nav-actions">
+        <button class="btn btn-red" onclick="openLiveView()">LIVE TV</button>
+        <button class="btn btn-ghost" onclick="openBoxRedaksi()">Box Redaksi</button>
+        <button class="btn btn-ghost" onclick="toggleTheme()" id="themeBtn">Mode Gelap</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="ticker">
+    <span class="ticker-tag">BREAKING</span>
+    <span id="tickerText">Selamat datang di Nous One TV — Berpikir Tajam, Mengungkap Kebenaran. Baca berita dan tonton siaran langsung langsung di browser Anda.</span>
+  </div>
+
+  <main class="container" id="app"></main>
+
+  <footer>
+    <strong>Nous One TV</strong> • PT Media Cakrawala Nous Nusantara • Berpikir Tajam, Mengungkap Kebenaran.<br />
+    Portal Berita &amp; Siaran Langsung Publik — Baca, Tonton, dan Bagikan Tautan Tanpa Perlu Unduh Aplikasi.
+  </footer>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const PROJECT_ID = "gen-lang-client-0170910655";
+    const DATABASE_ID = "ai-studio-android-nousonet-1979322c-95c5-42cc-adce-95b78e9e2053";
+    const QUERY_ENDPOINT = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents:runQuery`;
+
+    const FALLBACK_ARTICLES = [
+      {
+        id: "art_headline_01",
+        authorName: "Tim Investigasi Nous One",
+        title: "Transformasi Penyiaran Nasional: Peran Media Independen di Era AI & Disinformasi",
+        summary: "Redaksi Nous One TV membedah tantangan verifikasi fakta waktu nyata serta standar jurnalisme presisi menghadapi banjir informasi digital.",
+        content: "JAKARTA — Lanskap penyiaran televisi dan media daring Indonesia memasuki babak baru pada penghujung tahun ini. Di tengah kecepatan arus informasi media sosial, publik menuntut verifikasi cepat tanpa mengorbankan akurasi jurnalistik.\n\nDalam laporan khusus Nous One TV, penguatan ruang redaksi terpadu menjadi kunci. Setiap informasi melewati tiga lapis pemeriksaan fakta sebelum tayang.\n\n\"Kecepatan tanpa ketepatan hanya akan memperkeruh ruang publik. Prinsip kami jelas: berpikir tajam, mengungkap kebenaran,\" tegas Dewan Redaksi.",
+        categoryId: "cat_nasional",
+        categoryName: "Nasional",
+        articleType: "headline",
+        videoStreamUrl: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+        viewsCount: 24850,
+        readMinutes: 5
+      },
+      {
+        id: "art_news_02",
+        authorName: "Redaksi Nous One TV",
+        title: "IHSG Ditutup Menguat di Tengah Optimisme Sektor Infrastruktur & Teknologi",
+        summary: "Investor asing mencatatkan beli bersih pada saham perbankan besar dan emiten telekomunikasi nasional.",
+        content: "JAKARTA — Indeks Harga Saham Gabungan (IHSG) mengakhiri perdagangan sore ini di zona hijau dengan kenaikan 0,84 persen. Sektor teknologi dan infrastruktur jaringan memimpin penguatan seiring sentimen positif belanja modal kuartal keempat.",
+        categoryId: "cat_ekonomi",
+        categoryName: "Ekonomi & Bisnis",
+        articleType: "news",
+        videoStreamUrl: "https://media.w3.org/2010/05/sintel/trailer.mp4",
+        viewsCount: 14320,
+        readMinutes: 3
+      },
+      {
+        id: "art_news_04",
+        authorName: "Biro Politik Nous One",
+        title: "Parlemen & Pemerintah Sepakati Peta Jalan Tata Kelola Keamanan Siber Nasional",
+        summary: "Pembentukan tim respons insiden siber lintas kementerian ditargetkan beroperasi penuh awal tahun depan.",
+        content: "SENAYAN — Rapat kerja gabungan menghasilkan kesepakatan strategis terkait penguatan audit keamanan sistem pemerintahan berbasis elektronik di seluruh instansi.",
+        categoryId: "cat_politik",
+        categoryName: "Politik",
+        articleType: "headline",
+        videoStreamUrl: "https://media.w3.org/2010/05/bunny/trailer.mp4",
+        viewsCount: 18910,
+        readMinutes: 4
+      }
+    ];
+
+    const FALLBACK_CHANNELS = [
+      {
+        id: "ch_nous_utama",
+        name: "Nous One Utama HD",
+        programTitle: "NOUS PETANG: Liputan Khusus Transformasi Ekonomi Digital",
+        programHost: "Raka Pradipta & Nadia Larasati",
+        streamUrl: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+        tickerText: "BREAKING: Bank Indonesia pertahankan suku bunga acuan demi stabilitas nilai tukar • Kementerian Komdigi perluas jaringan 5G • Bursa saham Asia menguat.",
+        scheduleSummary: "17:00 WIB - Nous Petang | 19:00 WIB - Prime Report | 20:30 WIB - Dialog Tajam"
+      },
+      {
+        id: "ch_nous_bisnis",
+        name: "Nous One Bisnis & Pasar",
+        programTitle: "MARKET CLOSING: Analisis IHSG & Sektor Energi Terbarukan",
+        programHost: "Dimas Wicaksono",
+        streamUrl: "https://test-streams.mux.dev/pts_shift/master.m3u8",
+        tickerText: "BURSA: IHSG menguat +0,84% ke level 7.420 • Investasi energi hijau kuartal IV naik 24% YoY.",
+        scheduleSummary: "09:00 WIB - Market Open | 14:00 WIB - Bisnis Hari Ini | 16:30 WIB - Closing Bell"
+      }
+    ];
+
+    let state = {
+      articles: FALLBACK_ARTICLES,
+      channels: FALLBACK_CHANNELS,
+      selectedCategory: "ALL"
+    };
+
+    function unwrapValue(v) {
+      if (!v) return null;
+      if (v.stringValue !== undefined) return v.stringValue;
+      if (v.integerValue !== undefined) return Number(v.integerValue);
+      if (v.doubleValue !== undefined) return Number(v.doubleValue);
+      if (v.booleanValue !== undefined) return v.booleanValue;
+      return null;
+    }
+
+    function parseFirestoreDoc(doc) {
+      const id = (doc.name || "").split("/").pop();
+      const obj = { id };
+      const fields = doc.fields || {};
+      for (const [k, v] of Object.entries(fields)) {
+        obj[k] = unwrapValue(v);
+      }
+      return obj;
+    }
+
+    async function queryCollection(collectionId, field, boolOrStringVal) {
+      const valObj = typeof boolOrStringVal === "boolean"
+        ? { booleanValue: boolOrStringVal }
+        : { stringValue: boolOrStringVal };
+      const res = await fetch(QUERY_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: field },
+                op: "EQUAL",
+                value: valObj
+              }
+            }
+          }
+        })
+      });
+      if (!res.ok) throw new Error("Query failed");
+      const rows = await res.json();
+      return rows.filter(r => r.document).map(r => parseFirestoreDoc(r.document));
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.style.display = "block";
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { el.style.display = "none"; }, 2500);
+    }
+
+    function toggleTheme() {
+      document.documentElement.classList.toggle("dark");
+      document.getElementById("themeBtn").textContent =
+        document.documentElement.classList.contains("dark") ? "Mode Terang" : "Mode Gelap";
+    }
+
+    function attachVideoSource(videoEl, url) {
+      if (!videoEl || !url) return;
+      if (url.includes(".m3u8") && window.Hls && Hls.isSupported()) {
+        const hls = new Hls();
+        hls.loadSource(url);
+        hls.attachMedia(videoEl);
+      } else {
+        videoEl.src = url;
+      }
+    }
+
+    async function shareUrl(title, text, url) {
+      if (navigator.share) {
+        try {
+          await navigator.share({ title, text, url });
+          return;
+        } catch (_) {}
+      }
+      await copyText(url);
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("Tautan berhasil disalin!");
+      } catch (_) {
+        showToast("Salin tautan: " + text);
+      }
+    }
+
+    function navigateHome(e) {
+      if (e) e.preventDefault();
+      history.pushState({}, "", window.location.pathname);
+      render();
+    }
+
+    function openArticleView(id) {
+      history.pushState({}, "", "?artikel=" + encodeURIComponent(id));
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function openLiveView(channelId) {
+      const target = channelId || (state.channels[0] && state.channels[0].id) || "ch_nous_utama";
+      history.pushState({}, "", "?live=" + encodeURIComponent(target));
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function openBoxRedaksi() {
+      history.pushState({}, "", "?redaksi=1");
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function esc(str) {
+      return String(str || "").replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    function render() {
+      const root = document.getElementById("app");
+      const params = new URLSearchParams(window.location.search);
+      const pathParts = window.location.pathname.split("/").filter(Boolean);
+      const articleId = params.get("artikel") || (pathParts[0] === "artikel" ? pathParts[1] : null);
+      const liveId = params.get("live") || (pathParts[0] === "live" ? pathParts[1] : null);
+      const showRedaksi = params.get("redaksi") === "1";
+
+      if (articleId) {
+        const art = state.articles.find(a => a.id === articleId);
+        if (!art) {
+          root.innerHTML = `<div class="card"><h2>Berita tidak ditemukan</h2><p>Artikel mungkin telah dipindahkan.</p><br/><button class="btn btn-cyan" onclick="navigateHome()">Kembali ke Beranda</button></div>`;
+          return;
+        }
+        const shareLink = window.location.origin + "/?artikel=" + encodeURIComponent(art.id);
+        root.innerHTML = `
+          <div style="margin-bottom:12px;">
+            <button class="btn btn-outline" onclick="navigateHome()">&larr; Kembali ke Beranda</button>
+          </div>
+          <article class="card">
+            <div class="meta-row">
+              <span class="pill ${art.articleType === 'advertorial' ? 'pill-adv' : ''}">${esc(art.categoryName || 'Berita')}</span>
+              ${art.videoStreamUrl ? '<span class="pill pill-video">VIDEO BERITA</span>' : ''}
+              <span>Oleh <strong>${esc(art.authorName)}</strong></span>
+              <span>• ${art.readMinutes || 3} mnt baca</span>
+            </div>
+            <h1>${esc(art.title)}</h1>
+            ${art.videoStreamUrl ? `<div class="video-wrap"><video id="artVideo" controls playsinline></video></div>` : ''}
+            ${art.imageData ? `<img class="hero-img" src="${esc(art.imageData)}" alt="${esc(art.title)}" />` : ''}
+            <div class="summary">${esc(art.summary)}</div>
+            <div class="article-body">${esc(art.content)}</div>
+            <div class="share-bar">
+              <button class="btn btn-cyan" onclick='shareUrl(${JSON.stringify(art.title)}, ${JSON.stringify(art.summary)}, ${JSON.stringify(shareLink)})'>Bagikan Link Berita</button>
+              <button class="btn btn-outline" onclick='copyText(${JSON.stringify(shareLink)})'>Salin Link Berita</button>
+              ${art.videoStreamUrl ? `<button class="btn btn-red" onclick='shareUrl(${JSON.stringify("Video: " + art.title)}, "Tonton video liputan Nous One TV", ${JSON.stringify(art.videoStreamUrl)})'>Bagikan Link Video</button>` : ''}
+            </div>
+          </article>
+        `;
+        if (art.videoStreamUrl) {
+          attachVideoSource(document.getElementById("artVideo"), art.videoStreamUrl);
+        }
+        return;
+      }
+
+      if (liveId) {
+        const ch = state.channels.find(c => c.id === liveId) || state.channels[0];
+        if (!ch) return;
+        const liveLink = window.location.origin + "/?live=" + encodeURIComponent(ch.id);
+        root.innerHTML = `
+          <div style="margin-bottom:12px;">
+            <button class="btn btn-outline" onclick="navigateHome()">&larr; Kembali ke Beranda</button>
+          </div>
+          <div class="card">
+            <div class="meta-row">
+              <span class="pill pill-video">LIVE STREAMING</span>
+              <strong>${esc(ch.name)}</strong>
+            </div>
+            <h1>${esc(ch.programTitle)}</h1>
+            <p style="color:var(--muted);font-size:14px;">Pembawa Acara: ${esc(ch.programHost)}</p>
+            <div class="video-wrap"><video id="liveVideo" controls autoplay playsinline></video></div>
+            <div class="share-bar">
+              <button class="btn btn-cyan" onclick='shareUrl(${JSON.stringify(ch.name)}, ${JSON.stringify(ch.programTitle)}, ${JSON.stringify(liveLink)})'>Bagikan Link Live TV</button>
+              <button class="btn btn-outline" onclick='copyText(${JSON.stringify(liveLink)})'>Salin Link Live</button>
+              <button class="btn btn-outline" onclick='copyText(${JSON.stringify(ch.streamUrl)})'>Salin URL Video Stream</button>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Pilih Kanal Siaran</h2>
+            <div class="share-bar">
+              ${state.channels.map(item => `
+                <button class="chip ${item.id === ch.id ? 'active' : ''}" onclick='openLiveView(${JSON.stringify(item.id)})'>${esc(item.name)}</button>
+              `).join("")}
+            </div>
+          </div>
+        `;
+        attachVideoSource(document.getElementById("liveVideo"), ch.streamUrl);
+        return;
+      }
+
+      if (showRedaksi) {
+        root.innerHTML = `
+          <div style="margin-bottom:12px;">
+            <button class="btn btn-outline" onclick="navigateHome()">&larr; Kembali ke Beranda</button>
+          </div>
+          <div class="card">
+            <h1>Box Redaksi Nous One TV</h1>
+            <p style="color:var(--muted);">PT Media Cakrawala Nous Nusantara • Terverifikasi Dewan Pers</p>
+            <div class="summary">
+              <strong>Pemimpin Umum:</strong> Ir. Hendrawan Kusuma<br/>
+              <strong>Pemimpin Redaksi:</strong> Dr. Ratna Sari Dewi, M.Si.<br/>
+              <strong>Redaktur Pelaksana TV &amp; Portal:</strong> Raka Pradipta &amp; Nadia Larasati<br/>
+              <strong>Alamat Redaksi:</strong> Menara Nous One Lt. 14-16, Jl. Jend. Sudirman Kav. 52, Jakarta Selatan<br/>
+              <strong>Email Redaksi:</strong> redaksi@nousonetv.id
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const categories = ["ALL", ...new Set(state.articles.map(a => a.categoryName).filter(Boolean))];
+      const filtered = state.articles.filter(a => state.selectedCategory === "ALL" || a.categoryName === state.selectedCategory);
+      root.innerHTML = `
+        <div class="cats">
+          ${categories.map(cat => `
+            <button class="chip ${state.selectedCategory === cat ? 'active' : ''}" onclick='setCategory(${JSON.stringify(cat)})'>
+              ${cat === "ALL" ? "Semua Berita" : esc(cat)}
+            </button>
+          `).join("")}
+        </div>
+        <div class="grid">
+          ${filtered.map(art => `
+            <div class="card article-card" onclick='openArticleView(${JSON.stringify(art.id)})'>
+              <div class="meta-row">
+                <span class="pill ${art.articleType === 'advertorial' ? 'pill-adv' : ''}">${esc(art.categoryName || 'Berita')}</span>
+                ${art.videoStreamUrl ? '<span class="pill pill-video">TONTON VIDEO</span>' : ''}
+              </div>
+              <h2>${esc(art.title)}</h2>
+              <p style="font-size:14px;color:var(--muted);margin-bottom:12px;">${esc(art.summary)}</p>
+              <div class="share-bar" onclick="event.stopPropagation()">
+                <button class="btn btn-cyan" onclick='openArticleView(${JSON.stringify(art.id)})'>Baca &amp; Tonton</button>
+                <button class="btn btn-outline" onclick='copyText(${JSON.stringify(window.location.origin + "/?artikel=" + encodeURIComponent(art.id))})'>Salin Link</button>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+    }
+
+    function setCategory(cat) {
+      state.selectedCategory = cat;
+      render();
+    }
+
+    async function hydrateFromFirestore() {
+      try {
+        const [articles, channels] = await Promise.all([
+          queryCollection("articles", "status", "published"),
+          queryCollection("live_channels", "live", true)
+        ]);
+        if (articles.length > 0) state.articles = articles;
+        if (channels.length > 0) {
+          state.channels = channels;
+          if (channels[0].tickerText) {
+            document.getElementById("tickerText").textContent = channels[0].tickerText;
+          }
+        }
+        render();
+      } catch (_) {
+        render();
+      }
+    }
+
+    window.addEventListener("popstate", render);
+    render();
+    hydrateFromFirestore();
+  </script>
+</body>
+</html>

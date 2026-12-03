@@ -1,0 +1,433 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        ('email' in request.auth.token &&
+         request.auth.token.email == 'pilkajayanti@gmail.com' &&
+         'email_verified' in request.auth.token &&
+         request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.role in ['reader', 'editor', 'admin'] &&
+             data.articlesReadCount is int && data.articlesReadCount >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBookmark(data) {
+      return data.articleId is string && isValidId(data.articleId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 220 &&
+             data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 50 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidCategory(data) {
+      return data.createdBy is string && isValidId(data.createdBy) &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 50 &&
+             data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 50 &&
+             data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 10 &&
+             data.active is bool &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidArticle(data) {
+      return data.authorId is string && isValidId(data.authorId) &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.title is string && data.title.size() >= 5 && data.title.size() <= 220 &&
+             data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 500 &&
+             data.content is string && data.content.size() >= 10 && data.content.size() <= 20000 &&
+             data.categoryId is string && isValidId(data.categoryId) &&
+             data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 50 &&
+             data.articleType in ['headline', 'news', 'advertorial'] &&
+             data.status in ['published', 'draft', 'archived'] &&
+             (!('sponsorName' in data) || (data.sponsorName is string && data.sponsorName.size() <= 100)) &&
+             (!('sponsorCtaUrl' in data) || (data.sponsorCtaUrl is string && data.sponsorCtaUrl.size() <= 500)) &&
+             (!('imageData' in data) || (data.imageData is string && data.imageData.size() <= 450000)) &&
+             (!('videoStreamUrl' in data) || (data.videoStreamUrl is string && data.videoStreamUrl.size() <= 500)) &&
+             data.readMinutes is int && data.readMinutes >= 1 && data.readMinutes <= 120 &&
+             data.viewsCount is int && data.viewsCount >= 0 &&
+             data.likesCount is int && data.likesCount >= 0 &&
+             data.sharesCount is int && data.sharesCount >= 0 &&
+             data.commentsCount is int && data.commentsCount >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidComment(data) {
+      return data.articleId is string && isValidId(data.articleId) &&
+             data.articleAuthorId is string && isValidId(data.articleAuthorId) &&
+             data.userId is string && isValidId(data.userId) &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 1000 &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             data.flaggedCount is int && data.flaggedCount >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdCampaign(data) {
+      return data.ownerId is string && isValidId(data.ownerId) &&
+             data.sponsorName is string && data.sponsorName.size() >= 2 && data.sponsorName.size() <= 100 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 150 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 400 &&
+             data.ctaLabel is string && data.ctaLabel.size() >= 2 && data.ctaLabel.size() <= 40 &&
+             data.targetUrl is string && data.targetUrl.size() >= 5 && data.targetUrl.size() <= 500 &&
+             (!('imageData' in data) || (data.imageData is string && data.imageData.size() <= 450000)) &&
+             data.placement in ['feed', 'banner', 'player'] &&
+             data.adType in ['banner', 'advertorial'] &&
+             data.active is bool &&
+             data.impressions is int && data.impressions >= 0 &&
+             data.clicks is int && data.clicks >= 0 &&
+             data.budgetLabel is string && data.budgetLabel.size() >= 1 && data.budgetLabel.size() <= 60 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLiveChannel(data) {
+      return data.ownerId is string && isValidId(data.ownerId) &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.programTitle is string && data.programTitle.size() >= 2 && data.programTitle.size() <= 140 &&
+             data.programHost is string && data.programHost.size() >= 2 && data.programHost.size() <= 80 &&
+             data.streamUrl is string && data.streamUrl.size() >= 5 && data.streamUrl.size() <= 500 &&
+             data.tickerText is string && data.tickerText.size() >= 5 && data.tickerText.size() <= 600 &&
+             data.scheduleSummary is string && data.scheduleSummary.size() >= 2 && data.scheduleSummary.size() <= 400 &&
+             data.viewerCount is int && data.viewerCount >= 0 &&
+             data.live is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNewsNotification(data) {
+      return data.senderId is string && isValidId(data.senderId) &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 150 &&
+             data.body is string && data.body.size() >= 5 && data.body.size() <= 400 &&
+             data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 50 &&
+             (!('articleId' in data) || (data.articleId is string && isValidId(data.articleId))) &&
+             data.active is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && request.auth.uid == adminId;
+      allow list, write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().role == 'reader' &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'role', 'articlesReadCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'role', 'articlesReadCount', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (
+                           request.auth.uid == userId &&
+                           incoming().role == existing().role &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'articlesReadCount', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+
+      match /bookmarks/{articleId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(articleId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(articleId) &&
+                         request.auth.uid == userId &&
+                         incoming().articleId == articleId &&
+                         incoming().keys().hasAll(['articleId', 'title', 'categoryName', 'authorName', 'createdAt']) &&
+                         incoming().keys().hasOnly(['articleId', 'title', 'categoryName', 'authorName', 'createdAt']) &&
+                         isValidBookmark(incoming());
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(articleId) && request.auth.uid == userId;
+      }
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (existing().active == true || (isSignedIn() && (existing().createdBy == request.auth.uid || isAdmin())));
+      allow list: if existing().active == true || (isSignedIn() && (existing().createdBy == request.auth.uid || isAdmin()));
+
+      allow create: if isSignedIn() &&
+                       isValidId(categoryId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['createdBy', 'name', 'slug', 'colorHex', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['createdBy', 'name', 'slug', 'colorHex', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                       isValidCategory(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(categoryId) &&
+                       isValidCategory(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       (existing().createdBy == request.auth.uid || isAdmin()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'colorHex', 'active', 'sortOrder', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(categoryId) && (existing().createdBy == request.auth.uid || isAdmin());
+    }
+
+    match /articles/{articleId} {
+      allow get: if isValidId(articleId) && (existing().status == 'published' || (isSignedIn() && (existing().authorId == request.auth.uid || isAdmin())));
+      allow list: if existing().status == 'published' || (isSignedIn() && (existing().authorId == request.auth.uid || isAdmin()));
+
+      allow create: if isSignedIn() &&
+                       isValidId(articleId) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'authorId', 'authorName', 'title', 'summary', 'content',
+                         'categoryId', 'categoryName', 'articleType', 'status',
+                         'readMinutes', 'viewsCount', 'likesCount', 'sharesCount', 'commentsCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'authorId', 'authorName', 'title', 'summary', 'content',
+                         'categoryId', 'categoryName', 'articleType', 'status',
+                         'sponsorName', 'sponsorCtaUrl', 'imageData', 'videoStreamUrl',
+                         'readMinutes', 'viewsCount', 'likesCount', 'sharesCount', 'commentsCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidArticle(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(articleId) &&
+                       isValidArticle(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           (existing().authorId == request.auth.uid || isAdmin()) &&
+                           existing().status != 'archived' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'authorName', 'title', 'summary', 'content',
+                             'categoryId', 'categoryName', 'articleType', 'status',
+                             'sponsorName', 'sponsorCtaUrl', 'imageData', 'videoStreamUrl',
+                             'readMinutes', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'articleType', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().status == 'published' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount', 'likesCount', 'sharesCount', 'commentsCount', 'updatedAt']) &&
+                           incoming().viewsCount >= existing().viewsCount && incoming().viewsCount <= existing().viewsCount + 1 &&
+                           incoming().likesCount >= existing().likesCount && incoming().likesCount <= existing().likesCount + 1 &&
+                           incoming().sharesCount >= existing().sharesCount && incoming().sharesCount <= existing().sharesCount + 1 &&
+                           incoming().commentsCount >= existing().commentsCount && incoming().commentsCount <= existing().commentsCount + 1
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(articleId) && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId) && (
+        existing().status == 'approved' ||
+        (isSignedIn() && (
+          existing().userId == request.auth.uid ||
+          existing().articleAuthorId == request.auth.uid ||
+          isAdmin()
+        ))
+      );
+      allow list: if existing().status == 'approved' || (
+        isSignedIn() && (
+          existing().userId == request.auth.uid ||
+          existing().articleAuthorId == request.auth.uid ||
+          isAdmin()
+        )
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(commentId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().flaggedCount == 0 &&
+                       incoming().keys().hasAll([
+                         'articleId', 'articleAuthorId', 'userId', 'authorName',
+                         'content', 'status', 'flaggedCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'articleId', 'articleAuthorId', 'userId', 'authorName',
+                         'content', 'status', 'flaggedCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidComment(incoming()) &&
+                       exists(/databases/$(database)/documents/articles/$(incoming().articleId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(commentId) &&
+                       isValidComment(incoming()) &&
+                       incoming().articleId == existing().articleId &&
+                       incoming().articleAuthorId == existing().articleAuthorId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           (existing().articleAuthorId == request.auth.uid || isAdmin()) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().userId == request.auth.uid &&
+                           existing().status != 'rejected' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().status == 'approved' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['flaggedCount', 'updatedAt']) &&
+                           incoming().flaggedCount == existing().flaggedCount + 1
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(commentId) && (
+        existing().userId == request.auth.uid ||
+        existing().articleAuthorId == request.auth.uid ||
+        isAdmin()
+      );
+    }
+
+    match /ads/{adId} {
+      allow get: if isValidId(adId) && (existing().active == true || (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin())));
+      allow list: if existing().active == true || (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isSignedIn() &&
+                       isValidId(adId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'sponsorName', 'title', 'description', 'ctaLabel',
+                         'targetUrl', 'placement', 'adType', 'active',
+                         'impressions', 'clicks', 'budgetLabel', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'sponsorName', 'title', 'description', 'ctaLabel',
+                         'targetUrl', 'imageData', 'placement', 'adType', 'active',
+                         'impressions', 'clicks', 'budgetLabel', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidAdCampaign(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(adId) &&
+                       isValidAdCampaign(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           (existing().ownerId == request.auth.uid || isAdmin()) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'sponsorName', 'title', 'description', 'ctaLabel',
+                             'targetUrl', 'imageData', 'placement', 'adType', 'active', 'budgetLabel', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().active == true &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['impressions', 'clicks', 'updatedAt']) &&
+                           incoming().impressions >= existing().impressions && incoming().impressions <= existing().impressions + 1 &&
+                           incoming().clicks >= existing().clicks && incoming().clicks <= existing().clicks + 1
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(adId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /live_channels/{channelId} {
+      allow get: if isValidId(channelId) && (existing().live == true || (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin())));
+      allow list: if existing().live == true || (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isSignedIn() &&
+                       isValidId(channelId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'name', 'programTitle', 'programHost',
+                         'streamUrl', 'tickerText', 'scheduleSummary',
+                         'viewerCount', 'live', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'name', 'programTitle', 'programHost',
+                         'streamUrl', 'tickerText', 'scheduleSummary',
+                         'viewerCount', 'live', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLiveChannel(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(channelId) &&
+                       isValidLiveChannel(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           (existing().ownerId == request.auth.uid || isAdmin()) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'programTitle', 'programHost',
+                             'streamUrl', 'tickerText', 'scheduleSummary',
+                             'live', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().live == true &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['viewerCount', 'updatedAt']) &&
+                           incoming().viewerCount >= 0
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(channelId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && (existing().active == true || (isSignedIn() && (existing().senderId == request.auth.uid || isAdmin())));
+      allow list: if existing().active == true || (isSignedIn() && (existing().senderId == request.auth.uid || isAdmin()));
+
+      allow create: if isSignedIn() &&
+                       isValidId(notifId) &&
+                       incoming().senderId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'senderId', 'title', 'body', 'categoryName', 'active', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'senderId', 'title', 'body', 'categoryName', 'articleId', 'active', 'createdAt'
+                       ]) &&
+                       isValidNewsNotification(incoming());
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(notifId) && (existing().senderId == request.auth.uid || isAdmin());
+    }
+  }
+}
