@@ -52,6 +52,12 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      - name: Restore stable Android debug signing key
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: nous-one-tv-debug-signing-key-v1
+
       - name: Prepare debug keystore
         shell: bash
         run: |
