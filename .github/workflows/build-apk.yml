@@ -21,7 +21,7 @@ jobs:
           java-version: '21'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Install Android SDK 36.1 & Accept Licenses
         shell: bash
@@ -43,8 +43,8 @@ jobs:
 
           if [ -n "$SDKMANAGER" ]; then
             set +o pipefail
-            yes | "$SDKMANAGER" --licenses || true
-            "$SDKMANAGER" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0" || true
+            yes | "$SDKMANAGER" --licenses
+            "$SDKMANAGER" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
           fi
 
       - name: Setup Gradle 9.3.1
