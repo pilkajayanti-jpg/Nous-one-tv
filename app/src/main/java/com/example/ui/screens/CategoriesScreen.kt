@@ -63,6 +63,7 @@ fun CategoriesScreen(
     articlesState: UiState<List<Article>>,
     currentUserId: String?,
     isSignedIn: Boolean,
+    isAdminLoggedIn: Boolean = false,
     onRequireSignIn: () -> Unit,
     onSelectCategoryToRead: (String) -> Unit,
     onCreateCategory: (String, String, Long, () -> Unit) -> Unit,
@@ -79,10 +80,12 @@ fun CategoriesScreen(
         (activeCats + myCats).distinctBy { it.id }.sortedBy { it.sortOrder }
     }
 
+    val hasManagerAccess = isSignedIn || isAdminLoggedIn
+
     Scaffold(
         modifier = modifier,
         floatingActionButton = {
-            if (isSignedIn) {
+            if (hasManagerAccess) {
                 FloatingActionButton(
                     onClick = { showCreateDialog = true },
                     containerColor = BroadcastElectricCyan,
@@ -143,7 +146,7 @@ fun CategoriesScreen(
                                 )
                                 Column {
                                     Text(
-                                        text = if (isSignedIn) {
+                                        text = if (hasManagerAccess) {
                                             "Manajemen & Rubrik Kategori Berita"
                                         } else {
                                             "Kategori & Rubrik Berita"
@@ -152,7 +155,7 @@ fun CategoriesScreen(
                                         color = Color.White
                                     )
                                     Text(
-                                        text = if (isSignedIn) {
+                                        text = if (hasManagerAccess) {
                                             "Ketuk kategori untuk membaca berita atau kelola rubrik aktif Anda."
                                         } else {
                                             "Ketuk rubrik untuk membaca berita dan menonton video liputan pilihan."
@@ -173,6 +176,7 @@ fun CategoriesScreen(
                             }.getOrElse { BroadcastElectricCyan }
                         }
                         val isOwner = !currentUserId.isNullOrBlank() && category.createdBy == currentUserId
+                        val canManageCategory = isOwner || isAdminLoggedIn
 
                         Card(
                             modifier = Modifier
@@ -214,7 +218,7 @@ fun CategoriesScreen(
                                     }
                                 }
 
-                                if (isOwner) {
+                                if (canManageCategory) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Switch(
                                             checked = category.active,

@@ -8,15 +8,26 @@ import com.example.data.model.Article
 import com.example.data.model.Bookmark
 import com.example.data.model.Category
 import com.example.data.model.Comment
+import com.example.data.model.EditorialBoxEntry
+import com.example.data.model.LiveCameraNode
 import com.example.data.model.LiveChannel
 import com.example.data.model.NewsNotification
+import com.example.data.model.SimulcastPlatform
+import com.example.data.model.SimulcastTarget
 import com.example.data.model.ThemeMode
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.data.repository.EditorialBoxDefaults
 import com.example.data.repository.NousOneRepository
 import com.example.data.repository.ThemePreferencesRepository
+import com.example.util.AdminAuthManager
+import com.example.util.AdminAuthResult
+import com.example.util.VideoStreamHelper
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.util.Date
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -27,11 +38,43 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+object ViewerTrackingHelper {
+    fun markViewedIfNew(seenKeys: MutableSet<String>, key: String): Boolean {
+        val clean = key.trim()
+        if (clean.isEmpty()) return false
+        return seenKeys.add(clean)
+    }
+
+    fun applyArticleViewDeltas(
+        articles: List<Article>,
+        deltas: Map<String, Long>
+    ): List<Article> {
+        if (deltas.isEmpty()) return articles
+        return articles.map { art ->
+            val extra = deltas[art.id] ?: 0L
+            if (extra > 0L) art.copy(viewsCount = art.viewsCount + extra) else art
+        }
+    }
+
+    fun applyLiveViewDeltas(
+        channels: List<LiveChannel>,
+        deltas: Map<String, Long>
+    ): List<LiveChannel> {
+        if (deltas.isEmpty()) return channels
+        return channels.map { ch ->
+            val extra = deltas[ch.id] ?: 0L
+            if (extra > 0L) ch.copy(viewerCount = ch.viewerCount + extra) else ch
+        }
+    }
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NousOneViewModel(
@@ -40,7 +83,8 @@ class NousOneViewModel(
     val currentUserId: String?,
     val currentUserName: String,
     val currentUserEmail: String,
-    val currentUserPhotoUrl: String?
+    val currentUserPhotoUrl: String?,
+    val isDirectorAdmin: Boolean = false
 ) : ViewModel() {
 
     val isSignedIn: Boolean get() = !currentUserId.isNullOrBlank()
@@ -49,6 +93,10 @@ class NousOneViewModel(
         const val TAG = "NousOneVM"
         const val STOP_TIMEOUT_MS = 5000L
     }
+
+    private val countedArticleViews = mutableSetOf<String>()
+    private val countedVideoViews = mutableSetOf<String>()
+    private val countedLiveViews = mutableSetOf<String>()
 
     private fun <T> Flow<T>.toUiStateFlow(errorLabel: String): StateFlow<UiState<T>> =
         map<T, UiState<T>> { UiState.Success(it) }
@@ -85,11 +133,49 @@ class NousOneViewModel(
         initialValue = null
     )
 
-    val articlesState: StateFlow<UiState<List<Article>>> =
-        repository.observePublishedArticles().toUiStateFlow("Gagal memuat artikel berita")
+    val isAdminLoggedIn: StateFlow<Boolean> = themePrefs.adminSessionActiveFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        initialValue = false
+    )
 
-    val myArticlesState: StateFlow<UiState<List<Article>>> =
-        repository.observeMyArticles(currentUserId).toUiStateFlow("Gagal memuat daftar pos redaksi")
+    val adminUsername: StateFlow<String?> = themePrefs.adminUsernameFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        initialValue = null
+    )
+
+    private val customAdminHash: StateFlow<String?> = themePrefs.customAdminHashFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = null
+    )
+
+    private val _isAdminAuthenticating = MutableStateFlow(false)
+    val isAdminAuthenticating: StateFlow<Boolean> = _isAdminAuthenticating.asStateFlow()
+
+    val articlesState: StateFlow<UiState<List<Article>>> = combine(
+        repository.observePublishedArticles(),
+        themePrefs.localArticlesFlow,
+        themePrefs.localArticleViewDeltasFlow
+    ) { cloudArticles, localArticles, viewDeltas ->
+        val localPublished = localArticles.filter { it.status == "published" }
+        val merged = (localPublished + cloudArticles)
+            .distinctBy { it.id }
+            .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+        ViewerTrackingHelper.applyArticleViewDeltas(merged, viewDeltas)
+    }.toUiStateFlow("Gagal memuat artikel berita")
+
+    val myArticlesState: StateFlow<UiState<List<Article>>> = combine(
+        repository.observeMyArticles(currentUserId),
+        themePrefs.localArticlesFlow,
+        themePrefs.localArticleViewDeltasFlow
+    ) { cloudMine, localMine, viewDeltas ->
+        val merged = (localMine + cloudMine)
+            .distinctBy { it.id }
+            .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+        ViewerTrackingHelper.applyArticleViewDeltas(merged, viewDeltas)
+    }.toUiStateFlow("Gagal memuat daftar pos redaksi")
 
     val categoriesState: StateFlow<UiState<List<Category>>> =
         repository.observeCategories().toUiStateFlow("Gagal memuat kategori")
@@ -97,8 +183,47 @@ class NousOneViewModel(
     val myCategoriesState: StateFlow<UiState<List<Category>>> =
         repository.observeMyCategories(currentUserId).toUiStateFlow("Gagal memuat kategori saya")
 
-    val liveChannelsState: StateFlow<UiState<List<LiveChannel>>> =
-        repository.observeLiveChannels().toUiStateFlow("Gagal memuat kanal siaran langsung")
+    val liveChannelsState: StateFlow<UiState<List<LiveChannel>>> = combine(
+        repository.observeLiveChannels(),
+        themePrefs.localSimulcastTargetsFlow,
+        themePrefs.localLiveViewDeltasFlow
+    ) { channels, localTargets, liveDeltas ->
+        val withTargets = if (isSignedIn) {
+            channels
+        } else {
+            channels.map { ch ->
+                val chTargets = localTargets.filter { it.channelId == ch.id && !it.watchUrl.isNullOrBlank() }
+                if (chTargets.isEmpty()) {
+                    ch
+                } else {
+                    ch.copy(
+                        youtubeLiveUrl = ch.youtubeLiveUrl ?: chTargets.firstOrNull { it.platform == "youtube" }?.watchUrl,
+                        tiktokLiveUrl = ch.tiktokLiveUrl ?: chTargets.firstOrNull { it.platform == "tiktok" }?.watchUrl,
+                        facebookLiveUrl = ch.facebookLiveUrl ?: chTargets.firstOrNull { it.platform == "facebook" }?.watchUrl,
+                        instagramLiveUrl = ch.instagramLiveUrl ?: chTargets.firstOrNull { it.platform == "instagram" }?.watchUrl
+                    )
+                }
+            }
+        }
+        ViewerTrackingHelper.applyLiveViewDeltas(withTargets, liveDeltas)
+    }.toUiStateFlow("Gagal memuat kanal siaran langsung")
+
+    val editorialBoxState: StateFlow<UiState<List<EditorialBoxEntry>>> = combine(
+        repository.observeEditorialBoxEntries(),
+        repository.observeMyEditorialBoxEntries(currentUserId),
+        themePrefs.localEditorialBoxFlow
+    ) { publicEntries, myEntries, localOverride ->
+        if (localOverride != null) {
+            localOverride.sortedWith(compareBy<EditorialBoxEntry> { it.section }.thenBy { it.sortOrder })
+        } else if (isSignedIn) {
+            val merged = (publicEntries + myEntries)
+                .distinctBy { it.id }
+                .sortedWith(compareBy<EditorialBoxEntry> { it.section }.thenBy { it.sortOrder })
+            if (merged.isNotEmpty()) merged else EditorialBoxDefaults.entries
+        } else {
+            publicEntries.ifEmpty { EditorialBoxDefaults.entries }
+        }
+    }.toUiStateFlow("Gagal memuat susunan Box Redaksi")
 
     val activeAdsState: StateFlow<UiState<List<AdCampaign>>> =
         repository.observeActiveAds().toUiStateFlow("Gagal memuat iklan")
@@ -160,6 +285,34 @@ class NousOneViewModel(
         }
         .toUiStateFlow("Gagal memuat komentar")
 
+    val liveCamerasState: StateFlow<UiState<List<LiveCameraNode>>> = combine(
+        _selectedChannelId,
+        liveChannelsState
+    ) { explicitId, channelsUi ->
+        val channels = (channelsUi as? UiState.Success)?.data.orEmpty()
+        explicitId?.takeIf { id -> channels.any { it.id == id } } ?: channels.firstOrNull()?.id
+    }.flatMapLatest { resolvedChannelId ->
+        repository.observeLiveCameras(resolvedChannelId, currentUserId)
+    }.toUiStateFlow("Gagal memuat daftar kamera terhubung")
+
+    val simulcastTargetsState: StateFlow<UiState<List<SimulcastTarget>>> = combine(
+        _selectedChannelId,
+        liveChannelsState
+    ) { explicitId, channelsUi ->
+        val channels = (channelsUi as? UiState.Success)?.data.orEmpty()
+        explicitId?.takeIf { id -> channels.any { it.id == id } } ?: channels.firstOrNull()?.id
+    }.flatMapLatest { resolvedChannelId ->
+        if (resolvedChannelId.isNullOrBlank()) {
+            flowOf(emptyList())
+        } else if (isSignedIn) {
+            repository.observeSimulcastTargets(resolvedChannelId, currentUserId)
+        } else {
+            themePrefs.localSimulcastTargetsFlow.map { list ->
+                list.filter { it.channelId == resolvedChannelId }
+            }
+        }
+    }.toUiStateFlow("Gagal memuat target siaran multi-platform")
+
     init {
         if (!currentUserId.isNullOrBlank()) {
             viewModelScope.launch {
@@ -201,9 +354,37 @@ class NousOneViewModel(
 
     fun openArticle(articleId: String) {
         _selectedArticleId.value = articleId
-        if (isSignedIn) {
+        if (ViewerTrackingHelper.markViewedIfNew(countedArticleViews, articleId)) {
             viewModelScope.launch {
-                repository.incrementArticleMetric(articleId, "viewsCount")
+                if (isSignedIn && !articleId.startsWith("local_art_")) {
+                    repository.incrementArticleMetric(articleId, "viewsCount")
+                } else {
+                    themePrefs.incrementLocalArticleView(articleId)
+                }
+            }
+        }
+    }
+
+    fun recordVideoPlay(articleId: String) {
+        if (ViewerTrackingHelper.markViewedIfNew(countedVideoViews, articleId)) {
+            viewModelScope.launch {
+                if (isSignedIn && !articleId.startsWith("local_art_")) {
+                    repository.incrementArticleMetric(articleId, "viewsCount")
+                } else {
+                    themePrefs.incrementLocalArticleView(articleId)
+                }
+            }
+        }
+    }
+
+    fun recordLiveWatch(channelId: String) {
+        if (ViewerTrackingHelper.markViewedIfNew(countedLiveViews, channelId)) {
+            viewModelScope.launch {
+                if (isSignedIn) {
+                    repository.incrementLiveViewerCount(channelId)
+                } else {
+                    themePrefs.incrementLocalLiveView(channelId)
+                }
             }
         }
     }
@@ -226,6 +407,86 @@ class NousOneViewModel(
 
     fun markNotificationDisplayed(notifId: String) {
         viewModelScope.launch { themePrefs.setLastNotifiedId(notifId) }
+    }
+
+    fun loginAdmin(
+        username: String,
+        password: String,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        if (_isAdminAuthenticating.value) return
+        viewModelScope.launch {
+            _isAdminAuthenticating.value = true
+            try {
+                val storedHash = customAdminHash.value
+                val result = withContext(Dispatchers.Default) {
+                    AdminAuthManager.verifyCredentials(username, password, storedHash)
+                }
+                when (result) {
+                    is AdminAuthResult.Success -> {
+                        themePrefs.setAdminSession(active = true, username = result.username)
+                        _snackbarEvents.tryEmit("Selamat datang, Admin ${result.username}!")
+                        onSuccess()
+                    }
+                    is AdminAuthResult.ValidationError -> onError(result.message)
+                    is AdminAuthResult.InvalidCredentials -> {
+                        onError("Username atau kata sandi Admin salah. Sisa percobaan: ${result.remainingAttempts}.")
+                    }
+                    is AdminAuthResult.LockedOut -> {
+                        onError("Terlalu banyak percobaan gagal. Coba lagi dalam ${result.remainingSeconds} detik.")
+                    }
+                }
+            } finally {
+                _isAdminAuthenticating.value = false
+            }
+        }
+    }
+
+    fun logoutAdmin() {
+        viewModelScope.launch {
+            themePrefs.setAdminSession(active = false, username = null)
+            _snackbarEvents.tryEmit("Anda telah keluar dari sesi Admin.")
+        }
+    }
+
+    fun changeAdminPassword(
+        currentPassword: String,
+        newPassword: String,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        if (_isAdminAuthenticating.value) return
+        if (newPassword.length < 6) {
+            onError("Kata sandi baru minimal 6 karakter.")
+            return
+        }
+        viewModelScope.launch {
+            _isAdminAuthenticating.value = true
+            try {
+                val activeUser = adminUsername.value ?: AdminAuthManager.ADMIN_USERNAME
+                val storedHash = customAdminHash.value
+                val check = withContext(Dispatchers.Default) {
+                    AdminAuthManager.verifyCredentials(activeUser, currentPassword, storedHash)
+                }
+                when (check) {
+                    is AdminAuthResult.Success -> {
+                        val nextHash = withContext(Dispatchers.Default) {
+                            AdminAuthManager.createPasswordHash(newPassword)
+                        }
+                        themePrefs.setCustomAdminHash(nextHash)
+                        _snackbarEvents.tryEmit("Kata sandi Admin berhasil diperbarui.")
+                        onSuccess()
+                    }
+                    is AdminAuthResult.LockedOut -> {
+                        onError("Terlalu banyak percobaan gagal. Coba lagi dalam ${check.remainingSeconds} detik.")
+                    }
+                    else -> onError("Kata sandi saat ini tidak sesuai.")
+                }
+            } finally {
+                _isAdminAuthenticating.value = false
+            }
+        }
     }
 
     fun likeArticle(articleId: String) {
@@ -320,35 +581,114 @@ class NousOneViewModel(
         imageData: String?,
         videoStreamUrl: String?,
         sendPushAlert: Boolean,
-        onPublished: () -> Unit
+        onPublished: (Article) -> Unit
     ) {
-        if (!requireAuthOrPrompt()) return
+        val cleanTitle = title.trim()
+        val cleanSummary = summary.trim()
+        val cleanContent = content.trim()
+        if (cleanTitle.length !in 5..220) {
+            _snackbarEvents.tryEmit("Judul harus 5-220 karakter.")
+            return
+        }
+        if (cleanSummary.length !in 5..500) {
+            _snackbarEvents.tryEmit("Ringkasan harus 5-500 karakter.")
+            return
+        }
+        if (cleanContent.length !in 10..20000) {
+            _snackbarEvents.tryEmit("Isi berita minimal 10 karakter.")
+            return
+        }
+        if (categoryId.isBlank()) {
+            _snackbarEvents.tryEmit("Kategori wajib dipilih.")
+            return
+        }
+
+        val effectiveAuthor = when {
+            isSignedIn -> currentUserName
+            isAdminLoggedIn.value -> "Redaksi (${adminUsername.value ?: AdminAuthManager.ADMIN_USERNAME})"
+            else -> "Kontributor NOUS1"
+        }
+
         viewModelScope.launch {
             _isSubmitting.value = true
-            repository.publishArticle(
-                authorName = currentUserName,
-                title = title,
-                summary = summary,
-                content = content,
-                categoryId = categoryId,
-                categoryName = categoryName,
-                articleType = articleType,
-                status = status,
-                sponsorName = sponsorName,
-                sponsorCtaUrl = sponsorCtaUrl,
-                imageData = imageData,
-                videoStreamUrl = videoStreamUrl,
-                sendPushAlert = sendPushAlert
-            ).onSuccess {
+            if (isSignedIn) {
+                repository.publishArticle(
+                    authorName = effectiveAuthor,
+                    title = cleanTitle,
+                    summary = cleanSummary,
+                    content = cleanContent,
+                    categoryId = categoryId,
+                    categoryName = categoryName,
+                    articleType = articleType,
+                    status = status,
+                    sponsorName = sponsorName,
+                    sponsorCtaUrl = sponsorCtaUrl,
+                    imageData = imageData,
+                    videoStreamUrl = videoStreamUrl,
+                    sendPushAlert = sendPushAlert
+                ).onSuccess { newId ->
+                    val wordCount = cleanContent.split(Regex("\\s+")).size
+                    val publishedObj = Article(
+                        id = newId,
+                        authorId = currentUserId ?: "",
+                        authorName = effectiveAuthor,
+                        title = cleanTitle,
+                        summary = cleanSummary,
+                        content = cleanContent,
+                        categoryId = categoryId,
+                        categoryName = categoryName,
+                        articleType = articleType,
+                        status = status,
+                        sponsorName = sponsorName,
+                        sponsorCtaUrl = sponsorCtaUrl,
+                        imageData = imageData,
+                        videoStreamUrl = VideoStreamHelper.resolveOptionalPlayableUrl(videoStreamUrl),
+                        readMinutes = (wordCount / 180L).coerceIn(1L, 45L),
+                        viewsCount = 1L,
+                        createdAt = Timestamp(Date()),
+                        updatedAt = Timestamp(Date())
+                    )
+                    val msg = if (status == "draft") {
+                        "Artikel disimpan sebagai draf di dasbor redaksi."
+                    } else {
+                        "Artikel berhasil diterbitkan ke portal NOUS1!"
+                    }
+                    _snackbarEvents.tryEmit(msg)
+                    onPublished(publishedObj)
+                }.onFailure { err ->
+                    _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal menerbitkan artikel.")
+                }
+            } else {
+                val wordCount = cleanContent.split(Regex("\\s+")).size
+                val now = Timestamp(Date())
+                val localArticle = Article(
+                    id = "local_art_${System.currentTimeMillis()}",
+                    authorId = if (isAdminLoggedIn.value) "local_admin" else "local_contributor",
+                    authorName = effectiveAuthor,
+                    title = cleanTitle,
+                    summary = cleanSummary,
+                    content = cleanContent,
+                    categoryId = categoryId,
+                    categoryName = categoryName.take(50),
+                    articleType = articleType,
+                    status = status,
+                    sponsorName = sponsorName?.trim()?.takeIf { it.isNotBlank() }?.take(100),
+                    sponsorCtaUrl = sponsorCtaUrl?.trim()?.takeIf { it.isNotBlank() }?.take(500),
+                    imageData = imageData?.takeIf { it.isNotBlank() }?.take(450_000),
+                    videoStreamUrl = VideoStreamHelper.resolveOptionalPlayableUrl(videoStreamUrl),
+                    readMinutes = (wordCount / 180L).coerceIn(1L, 45L),
+                    viewsCount = 1L,
+                    createdAt = now,
+                    updatedAt = now
+                )
+                themePrefs.upsertLocalArticle(localArticle)
                 val msg = if (status == "draft") {
-                    "Artikel disimpan sebagai draf di dasbor redaksi."
+                    "Draf tersimpan di perangkat Anda."
                 } else {
-                    "Artikel berhasil diterbitkan ke portal Nous One TV!"
+                    "Berita berhasil diterbitkan! Siap dibaca & dibagikan ke semua orang."
                 }
                 _snackbarEvents.tryEmit(msg)
-                onPublished()
-            }.onFailure { err ->
-                _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal menerbitkan artikel.")
+                onPublished(localArticle)
             }
             _isSubmitting.value = false
         }
@@ -368,17 +708,55 @@ class NousOneViewModel(
         imageData: String?,
         videoStreamUrl: String?,
         sendPushAlert: Boolean,
-        onUpdated: () -> Unit
+        onUpdated: (Article) -> Unit
     ) {
-        if (!requireAuthOrPrompt()) return
+        val cleanTitle = title.trim()
+        val cleanSummary = summary.trim()
+        val cleanContent = content.trim()
+        val wordCount = cleanContent.split(Regex("\\s+")).size
+        val effectiveAuthor = when {
+            isSignedIn -> currentUserName
+            isAdminLoggedIn.value -> "Redaksi (${adminUsername.value ?: AdminAuthManager.ADMIN_USERNAME})"
+            else -> "Kontributor NOUS1"
+        }
+
+        if (!isSignedIn || articleId.startsWith("local_art_")) {
+            viewModelScope.launch {
+                _isSubmitting.value = true
+                val existingLocal = themePrefs.localArticlesFlow.first().firstOrNull { it.id == articleId }
+                val updated = (existingLocal ?: Article(id = articleId, authorId = "local_contributor", createdAt = Timestamp(Date())))
+                    .copy(
+                        authorName = effectiveAuthor,
+                        title = cleanTitle,
+                        summary = cleanSummary,
+                        content = cleanContent,
+                        categoryId = categoryId,
+                        categoryName = categoryName,
+                        articleType = articleType,
+                        status = status,
+                        sponsorName = sponsorName?.trim()?.takeIf { it.isNotBlank() },
+                        sponsorCtaUrl = sponsorCtaUrl?.trim()?.takeIf { it.isNotBlank() },
+                        imageData = imageData?.takeIf { it.isNotBlank() },
+                        videoStreamUrl = VideoStreamHelper.resolveOptionalPlayableUrl(videoStreamUrl),
+                        readMinutes = (wordCount / 180L).coerceIn(1L, 45L),
+                        updatedAt = Timestamp(Date())
+                    )
+                themePrefs.upsertLocalArticle(updated)
+                _snackbarEvents.tryEmit("Pos berita berhasil diperbarui.")
+                onUpdated(updated)
+                _isSubmitting.value = false
+            }
+            return
+        }
+
         viewModelScope.launch {
             _isSubmitting.value = true
             repository.updateArticle(
                 articleId = articleId,
-                authorName = currentUserName,
-                title = title,
-                summary = summary,
-                content = content,
+                authorName = effectiveAuthor,
+                title = cleanTitle,
+                summary = cleanSummary,
+                content = cleanContent,
                 categoryId = categoryId,
                 categoryName = categoryName,
                 articleType = articleType,
@@ -389,8 +767,26 @@ class NousOneViewModel(
                 videoStreamUrl = videoStreamUrl,
                 sendPushAlert = sendPushAlert
             ).onSuccess {
+                val updatedObj = Article(
+                    id = articleId,
+                    authorId = currentUserId ?: "",
+                    authorName = effectiveAuthor,
+                    title = cleanTitle,
+                    summary = cleanSummary,
+                    content = cleanContent,
+                    categoryId = categoryId,
+                    categoryName = categoryName,
+                    articleType = articleType,
+                    status = status,
+                    sponsorName = sponsorName,
+                    sponsorCtaUrl = sponsorCtaUrl,
+                    imageData = imageData,
+                    videoStreamUrl = VideoStreamHelper.resolveOptionalPlayableUrl(videoStreamUrl),
+                    readMinutes = (wordCount / 180L).coerceIn(1L, 45L),
+                    updatedAt = Timestamp(Date())
+                )
                 _snackbarEvents.tryEmit("Pos berita berhasil diperbarui.")
-                onUpdated()
+                onUpdated(updatedObj)
             }.onFailure { err ->
                 _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal memperbarui pos.")
             }
@@ -399,7 +795,18 @@ class NousOneViewModel(
     }
 
     fun updateArticleStatus(articleId: String, status: String) {
-        if (!requireAuthOrPrompt()) return
+        if (!isSignedIn || articleId.startsWith("local_art_")) {
+            viewModelScope.launch {
+                themePrefs.updateLocalArticleStatus(articleId, status)
+                val label = when (status) {
+                    "published" -> "diterbitkan"
+                    "draft" -> "dipindahkan ke draf"
+                    else -> "diarsipkan"
+                }
+                _snackbarEvents.tryEmit("Pos berhasil $label.")
+            }
+            return
+        }
         viewModelScope.launch {
             repository.updateArticleStatus(articleId, status)
                 .onSuccess {
@@ -417,7 +824,13 @@ class NousOneViewModel(
     }
 
     fun deleteArticle(articleId: String) {
-        if (!requireAuthOrPrompt()) return
+        if (!isSignedIn || articleId.startsWith("local_art_")) {
+            viewModelScope.launch {
+                themePrefs.deleteLocalArticle(articleId)
+                _snackbarEvents.tryEmit("Pos berita berhasil dihapus.")
+            }
+            return
+        }
         viewModelScope.launch {
             repository.deleteArticle(articleId)
                 .onSuccess { _snackbarEvents.tryEmit("Pos berita berhasil dihapus.") }
@@ -544,6 +957,371 @@ class NousOneViewModel(
             repository.updateLiveChannelInfo(channelId, programTitle, tickerText, streamUrl)
                 .onSuccess { _snackbarEvents.tryEmit("Info siaran langsung diperbarui.") }
                 .onFailure { err -> _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal memperbarui siaran.") }
+            _isSubmitting.value = false
+        }
+    }
+
+    fun createLiveStudioChannel(
+        name: String,
+        programTitle: String,
+        programHost: String,
+        streamUrl: String,
+        tickerText: String,
+        onCreated: (String) -> Unit = {}
+    ) {
+        if (!requireAuthOrPrompt()) return
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            repository.createLiveChannel(name, programTitle, programHost, streamUrl, tickerText)
+                .onSuccess { newId ->
+                    _selectedChannelId.value = newId
+                    _snackbarEvents.tryEmit("Ruang Studio Multi-Kamera \"$name\" berhasil dibuat!")
+                    onCreated(newId)
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal membuat studio baru.")
+                }
+            _isSubmitting.value = false
+        }
+    }
+
+    fun registerCameraNode(
+        existingCameraId: String?,
+        channelId: String,
+        cameraName: String,
+        cameraRole: String,
+        deviceModel: String,
+        rtmpServerUrl: String,
+        streamKey: String,
+        playbackUrl: String?,
+        lensFacing: String,
+        resolution: String,
+        bitrateKbps: Long,
+        status: String,
+        audioMuted: Boolean,
+        onSaved: (String) -> Unit = {}
+    ) {
+        if (!requireAuthOrPrompt()) return
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            repository.registerOrUpdateCameraNode(
+                existingCameraId = existingCameraId,
+                channelId = channelId,
+                ownerName = currentUserName,
+                cameraName = cameraName,
+                cameraRole = cameraRole,
+                deviceModel = deviceModel,
+                rtmpServerUrl = rtmpServerUrl,
+                streamKey = streamKey,
+                playbackUrl = playbackUrl,
+                lensFacing = lensFacing,
+                resolution = resolution,
+                bitrateKbps = bitrateKbps,
+                status = status,
+                audioMuted = audioMuted
+            ).onSuccess { savedId ->
+                _snackbarEvents.tryEmit("Kamera \"$cameraName\" terhubung ke ruang siaran!")
+                onSaved(savedId)
+            }.onFailure { err ->
+                _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal menghubungkan kamera.")
+            }
+            _isSubmitting.value = false
+        }
+    }
+
+    fun updateCameraNodeStatus(cameraId: String, status: String) {
+        if (!isSignedIn) return
+        viewModelScope.launch {
+            repository.updateCameraNodeStatus(cameraId, status)
+        }
+    }
+
+    fun switchCameraOnAir(
+        channel: LiveChannel,
+        targetCamera: LiveCameraNode,
+        allCamerasInChannel: List<LiveCameraNode>
+    ) {
+        if (!requireAuthOrPrompt()) return
+        viewModelScope.launch {
+            repository.switchActiveBroadcastCamera(channel, targetCamera, allCamerasInChannel)
+                .onSuccess {
+                    _snackbarEvents.tryEmit("${targetCamera.cameraName} sekarang ON AIR!")
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal mengganti kamera aktif.")
+                }
+        }
+    }
+
+    fun removeCameraNode(cameraId: String) {
+        if (!requireAuthOrPrompt()) return
+        viewModelScope.launch {
+            repository.deleteCameraNode(cameraId)
+                .onSuccess { _snackbarEvents.tryEmit("Perangkat kamera dilepas dari ruang siaran.") }
+                .onFailure { err -> _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal melepas kamera.") }
+        }
+    }
+
+    private fun requireEditorOrAdmin(): Boolean {
+        if (!isSignedIn && !isAdminLoggedIn.value) {
+            _authPromptEvents.tryEmit(Unit)
+            return false
+        }
+        return true
+    }
+
+    fun upsertEditorialBoxEntry(
+        entryId: String?,
+        section: String,
+        roleTitle: String,
+        memberName: String,
+        sortOrder: Long,
+        active: Boolean,
+        onSaved: () -> Unit = {}
+    ) {
+        if (!requireEditorOrAdmin()) return
+        val cleanSection = if (section == "kontak") "kontak" else "pimpinan"
+        val cleanRole = roleTitle.trim()
+        val cleanMember = memberName.trim()
+        if (cleanRole.length < 2 || cleanMember.isEmpty()) {
+            _snackbarEvents.tryEmit("Jabatan minimal 2 karakter dan nama wajib diisi.")
+            return
+        }
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            val currentList = (editorialBoxState.value as? UiState.Success)?.data ?: EditorialBoxDefaults.entries
+            val cloudSaved = if (isSignedIn) {
+                val res = repository.upsertEditorialBoxEntry(
+                    entryId = entryId,
+                    section = cleanSection,
+                    roleTitle = cleanRole,
+                    memberName = cleanMember,
+                    sortOrder = sortOrder,
+                    active = active
+                )
+                if (res.isSuccess) {
+                    themePrefs.clearLocalEditorialBox()
+                    _snackbarEvents.tryEmit("Nama & jabatan Box Redaksi diperbarui.")
+                    onSaved()
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+
+            if (!cloudSaved) {
+                val id = entryId?.takeIf { it.isNotBlank() } ?: "ed_local_${System.currentTimeMillis()}"
+                val updatedEntry = EditorialBoxEntry(
+                    id = id,
+                    createdBy = "local_admin",
+                    section = cleanSection,
+                    roleTitle = cleanRole.take(100),
+                    memberName = cleanMember.take(160),
+                    sortOrder = sortOrder.coerceIn(0L, 1000L),
+                    active = active
+                )
+                val next = if (currentList.any { it.id == id }) {
+                    currentList.map { if (it.id == id) updatedEntry else it }
+                } else {
+                    currentList + updatedEntry
+                }.sortedWith(compareBy<EditorialBoxEntry> { it.section }.thenBy { it.sortOrder })
+                themePrefs.saveLocalEditorialBox(next)
+                _snackbarEvents.tryEmit("Nama & jabatan Box Redaksi tersimpan.")
+                onSaved()
+            }
+            _isSubmitting.value = false
+        }
+    }
+
+    fun moveEditorialBoxEntry(entry: EditorialBoxEntry, moveUp: Boolean) {
+        if (!requireEditorOrAdmin()) return
+        viewModelScope.launch {
+            val allEntries = (editorialBoxState.value as? UiState.Success)?.data ?: EditorialBoxDefaults.entries
+            val sectionList = allEntries
+                .filter { it.section == entry.section }
+                .sortedBy { it.sortOrder }
+                .toMutableList()
+            val idx = sectionList.indexOfFirst { it.id == entry.id }
+            if (idx < 0) return@launch
+            val targetIdx = if (moveUp) idx - 1 else idx + 1
+            if (targetIdx !in sectionList.indices) return@launch
+
+            val moved = sectionList.removeAt(idx)
+            sectionList.add(targetIdx, moved)
+
+            if (isSignedIn && sectionList.all { it.createdBy == currentUserId || isDirectorAdmin }) {
+                val updates = sectionList.mapIndexed { index, item ->
+                    item.id to (index + 1L)
+                }
+                repository.updateEditorialBoxSortOrders(updates)
+                    .onSuccess { _snackbarEvents.tryEmit("Urutan Box Redaksi diperbarui.") }
+                    .onFailure { err ->
+                        _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal mengubah urutan Box Redaksi.")
+                    }
+            } else {
+                val reindexedSection = sectionList.mapIndexed { index, item ->
+                    item.copy(sortOrder = index + 1L)
+                }
+                val otherSections = allEntries.filter { it.section != entry.section }
+                themePrefs.saveLocalEditorialBox(
+                    (otherSections + reindexedSection).sortedWith(compareBy<EditorialBoxEntry> { it.section }.thenBy { it.sortOrder })
+                )
+                _snackbarEvents.tryEmit("Urutan Box Redaksi diperbarui.")
+            }
+        }
+    }
+
+    fun deleteEditorialBoxEntry(entryId: String) {
+        if (!requireEditorOrAdmin()) return
+        viewModelScope.launch {
+            if (isSignedIn) {
+                repository.deleteEditorialBoxEntry(entryId)
+                    .onSuccess { _snackbarEvents.tryEmit("Baris Box Redaksi dihapus.") }
+                    .onFailure { err -> _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal menghapus baris.") }
+            } else {
+                val current = (editorialBoxState.value as? UiState.Success)?.data ?: EditorialBoxDefaults.entries
+                themePrefs.saveLocalEditorialBox(current.filterNot { it.id == entryId })
+                _snackbarEvents.tryEmit("Baris Box Redaksi dihapus.")
+            }
+        }
+    }
+
+    fun resetEditorialBoxToDefaults() {
+        if (!requireEditorOrAdmin()) return
+        viewModelScope.launch {
+            if (isSignedIn) {
+                repository.resetEditorialBoxDefaults()
+                    .onSuccess { _snackbarEvents.tryEmit("Susunan Box Redaksi dikembalikan ke bawaan.") }
+                    .onFailure { err -> _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal mereset Box Redaksi.") }
+            } else {
+                themePrefs.clearLocalEditorialBox()
+                _snackbarEvents.tryEmit("Susunan Box Redaksi dikembalikan ke bawaan.")
+            }
+        }
+    }
+
+    fun upsertSimulcastTarget(
+        targetId: String?,
+        channelId: String,
+        platform: String,
+        label: String,
+        rtmpServerUrl: String,
+        streamKey: String,
+        watchUrl: String?,
+        enabled: Boolean,
+        onSaved: () -> Unit = {}
+    ) {
+        if (!requireEditorOrAdmin()) return
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            if (isSignedIn) {
+                repository.upsertSimulcastTarget(
+                    targetId = targetId,
+                    channelId = channelId,
+                    platform = platform,
+                    label = label,
+                    rtmpServerUrl = rtmpServerUrl,
+                    streamKey = streamKey,
+                    watchUrl = watchUrl,
+                    enabled = enabled
+                ).onSuccess {
+                    _snackbarEvents.tryEmit("Tujuan siaran $label tersimpan.")
+                    onSaved()
+                }.onFailure { err ->
+                    _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal menyimpan platform siaran.")
+                }
+            } else {
+                val cleanUrl = rtmpServerUrl.trim()
+                val cleanKey = streamKey.trim()
+                if (cleanUrl.length < 5 || cleanKey.isEmpty()) {
+                    _snackbarEvents.tryEmit("URL server RTMP dan Stream Key wajib diisi.")
+                } else {
+                    val existing = themePrefs.localSimulcastTargetsFlow.first()
+                    val cleanPlatform = if (platform in listOf("youtube", "tiktok", "facebook", "instagram", "custom")) platform else "custom"
+                    val resolvedId = targetId?.takeIf { it.isNotBlank() }
+                        ?: "sim_local_${channelId}_${cleanPlatform}_${System.currentTimeMillis()}"
+                    val newTarget = SimulcastTarget(
+                        id = resolvedId,
+                        channelId = channelId,
+                        ownerId = "local_admin",
+                        platform = cleanPlatform,
+                        label = label.trim().ifBlank { SimulcastPlatform.fromKey(cleanPlatform)?.displayName ?: "Platform RTMP" }.take(80),
+                        rtmpServerUrl = cleanUrl.take(500),
+                        streamKey = cleanKey.take(240),
+                        watchUrl = watchUrl?.trim()?.takeIf { it.isNotBlank() }?.take(500),
+                        enabled = enabled
+                    )
+                    val next = if (existing.any { it.id == resolvedId }) {
+                        existing.map { if (it.id == resolvedId) newTarget else it }
+                    } else {
+                        existing + newTarget
+                    }
+                    themePrefs.saveLocalSimulcastTargets(next)
+                    _snackbarEvents.tryEmit("Tujuan siaran ${newTarget.label} tersimpan di perangkat.")
+                    onSaved()
+                }
+            }
+            _isSubmitting.value = false
+        }
+    }
+
+    fun toggleSimulcastTarget(targetId: String, enabled: Boolean) {
+        if (!requireEditorOrAdmin()) return
+        viewModelScope.launch {
+            if (isSignedIn) {
+                repository.toggleSimulcastTargetEnabled(targetId, enabled)
+                    .onFailure { err ->
+                        _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal mengubah status platform.")
+                    }
+            } else {
+                val existing = themePrefs.localSimulcastTargetsFlow.first()
+                themePrefs.saveLocalSimulcastTargets(
+                    existing.map { if (it.id == targetId) it.copy(enabled = enabled) else it }
+                )
+            }
+        }
+    }
+
+    fun deleteSimulcastTarget(targetId: String) {
+        if (!requireEditorOrAdmin()) return
+        viewModelScope.launch {
+            if (isSignedIn) {
+                repository.deleteSimulcastTarget(targetId)
+                    .onSuccess { _snackbarEvents.tryEmit("Tujuan platform dihapus.") }
+                    .onFailure { err -> _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal menghapus platform.") }
+            } else {
+                val existing = themePrefs.localSimulcastTargetsFlow.first()
+                themePrefs.saveLocalSimulcastTargets(existing.filterNot { it.id == targetId })
+                _snackbarEvents.tryEmit("Tujuan platform dihapus.")
+            }
+        }
+    }
+
+    fun updateLiveChannelSimulcastLinks(
+        channelId: String,
+        youtubeLiveUrl: String?,
+        tiktokLiveUrl: String?,
+        facebookLiveUrl: String?,
+        instagramLiveUrl: String?,
+        onSaved: () -> Unit = {}
+    ) {
+        if (!requireAuthOrPrompt()) return
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            repository.updateLiveChannelSimulcastLinks(
+                channelId = channelId,
+                youtubeLiveUrl = youtubeLiveUrl,
+                tiktokLiveUrl = tiktokLiveUrl,
+                facebookLiveUrl = facebookLiveUrl,
+                instagramLiveUrl = instagramLiveUrl
+            ).onSuccess {
+                _snackbarEvents.tryEmit("Tautan siaran gabungan (YouTube, TikTok, Facebook, Instagram) diperbarui.")
+                onSaved()
+            }.onFailure { err ->
+                _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal menyimpan tautan siaran gabungan.")
+            }
             _isSubmitting.value = false
         }
     }

@@ -210,6 +210,14 @@
       z-index: 50;
       border: 1px solid var(--cyan);
     }
+    @media print {
+      header, .ticker, .nav-actions, .share-bar, .video-wrap, .no-print, .toast {
+        display: none !important;
+      }
+      body { background: #fff !important; color: #000 !important; }
+      .card { border: none !important; box-shadow: none !important; padding: 0 !important; }
+      .summary { background: #f8fafc !important; color: #0f172a !important; }
+    }
   </style>
 </head>
 <body>
@@ -468,6 +476,7 @@
             <div class="share-bar">
               <button class="btn btn-cyan" onclick='shareUrl(${JSON.stringify(art.title)}, ${JSON.stringify(art.summary)}, ${JSON.stringify(shareLink)})'>Bagikan Link Berita</button>
               <button class="btn btn-outline" onclick='copyText(${JSON.stringify(shareLink)})'>Salin Link Berita</button>
+              <button class="btn btn-outline" onclick="window.print()">Cetak Berita</button>
               ${art.videoStreamUrl ? `<button class="btn btn-red" onclick='shareUrl(${JSON.stringify("Video: " + art.title)}, "Tonton video liputan Nous One TV", ${JSON.stringify(art.videoStreamUrl)})'>Bagikan Link Video</button>` : ''}
             </div>
           </article>

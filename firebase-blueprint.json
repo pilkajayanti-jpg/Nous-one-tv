@@ -132,10 +132,78 @@
         "scheduleSummary": { "type": "string", "description": "Program schedule summary." },
         "viewerCount": { "type": "integer", "description": "Current live viewers." },
         "live": { "type": "boolean", "description": "Whether stream is currently broadcasting." },
+        "activeCameraId": { "type": "string", "description": "Optional ID of currently on-air camera node." },
+        "activeCameraName": { "type": "string", "description": "Optional display name of currently on-air camera." },
+        "youtubeLiveUrl": { "type": "string", "description": "Optional YouTube Live watch URL linked to this channel." },
+        "tiktokLiveUrl": { "type": "string", "description": "Optional TikTok Live watch URL linked to this channel." },
+        "facebookLiveUrl": { "type": "string", "description": "Optional Facebook Live watch URL linked to this channel." },
+        "instagramLiveUrl": { "type": "string", "description": "Optional Instagram Live watch URL linked to this channel." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
       },
       "required": ["ownerId", "name", "programTitle", "programHost", "streamUrl", "tickerText", "scheduleSummary", "viewerCount", "live", "createdAt", "updatedAt"]
+    },
+    "LiveCamera": {
+      "title": "LiveCamera",
+      "description": "Connected smartphone RTMP camera node linked to a live broadcast channel.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string", "description": "Target live channel ID." },
+        "ownerId": { "type": "string", "description": "Camera operator UID." },
+        "ownerName": { "type": "string", "description": "Camera operator name." },
+        "cameraName": { "type": "string", "description": "Label such as CAM 1 - Studio Utama." },
+        "cameraRole": { "type": "string", "description": "Camera role or placement." },
+        "deviceModel": { "type": "string", "description": "Smartphone hardware model." },
+        "rtmpServerUrl": { "type": "string", "description": "RTMP/RTMPS ingest endpoint URL." },
+        "streamKey": { "type": "string", "description": "RTMP stream key." },
+        "playbackUrl": { "type": "string", "description": "Optional HLS/MP4 playback relay URL for viewers." },
+        "lensFacing": { "type": "string", "enum": ["back", "front"], "description": "Active phone camera lens." },
+        "resolution": { "type": "string", "enum": ["480p", "720p", "1080p"], "description": "Video encoding resolution." },
+        "bitrateKbps": { "type": "integer", "description": "Target RTMP video bitrate in kbps." },
+        "status": { "type": "string", "enum": ["standby", "on_air", "offline"], "description": "Camera tally state." },
+        "audioMuted": { "type": "boolean", "description": "Whether microphone audio is muted." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "channelId", "ownerId", "ownerName", "cameraName", "cameraRole", "deviceModel",
+        "rtmpServerUrl", "streamKey", "lensFacing", "resolution", "bitrateKbps",
+        "status", "audioMuted", "createdAt", "updatedAt"
+      ]
+    },
+    "SimulcastTarget": {
+      "title": "SimulcastTarget",
+      "description": "Private RTMP simulcast destination (YouTube, TikTok, Facebook, Instagram) linked to a broadcast channel.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string", "description": "Target live channel ID." },
+        "ownerId": { "type": "string", "description": "Operator UID." },
+        "platform": { "type": "string", "enum": ["youtube", "tiktok", "facebook", "instagram", "custom"], "description": "Target streaming platform." },
+        "label": { "type": "string", "description": "Display label." },
+        "rtmpServerUrl": { "type": "string", "description": "RTMP/RTMPS ingest URL." },
+        "streamKey": { "type": "string", "description": "Platform stream key." },
+        "watchUrl": { "type": "string", "description": "Optional public watch URL." },
+        "enabled": { "type": "boolean", "description": "Whether this target is enabled in simulcast." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["channelId", "ownerId", "platform", "label", "rtmpServerUrl", "streamKey", "enabled", "createdAt", "updatedAt"]
+    },
+    "EditorialBoxEntry": {
+      "title": "EditorialBoxEntry",
+      "description": "Configurable editorial masthead role or newsroom contact entry.",
+      "type": "object",
+      "properties": {
+        "createdBy": { "type": "string", "description": "UID of creator." },
+        "section": { "type": "string", "enum": ["pimpinan", "kontak"], "description": "Box Redaksi section." },
+        "roleTitle": { "type": "string", "description": "Position or contact label." },
+        "memberName": { "type": "string", "description": "Person name or contact value." },
+        "sortOrder": { "type": "integer", "description": "Display sort order." },
+        "active": { "type": "boolean", "description": "Whether entry is visible." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["createdBy", "section", "roleTitle", "memberName", "sortOrder", "active", "createdAt", "updatedAt"]
     },
     "NewsNotification": {
       "title": "NewsNotification",
@@ -181,6 +249,18 @@
     "/live_channels/{channelId}": {
       "schema": { "$ref": "#/entities/LiveChannel" },
       "description": "Live TV streaming channels and tickers."
+    },
+    "/live_cameras/{cameraId}": {
+      "schema": { "$ref": "#/entities/LiveCamera" },
+      "description": "Connected smartphone RTMP camera nodes per broadcast channel."
+    },
+    "/simulcast_targets/{targetId}": {
+      "schema": { "$ref": "#/entities/SimulcastTarget" },
+      "description": "Private RTMP simulcast destinations (YouTube, TikTok, Facebook, Instagram) per user and channel."
+    },
+    "/editorial_box/{entryId}": {
+      "schema": { "$ref": "#/entities/EditorialBoxEntry" },
+      "description": "Configurable Box Redaksi masthead roles and contact directory."
     },
     "/notifications/{notifId}": {
       "schema": { "$ref": "#/entities/NewsNotification" },

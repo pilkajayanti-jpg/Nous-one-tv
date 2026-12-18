@@ -132,6 +132,101 @@ data class LiveChannel(
     val scheduleSummary: String = "",
     val viewerCount: Long = 0L,
     val live: Boolean = true,
+    val activeCameraId: String? = null,
+    val activeCameraName: String? = null,
+    val youtubeLiveUrl: String? = null,
+    val tiktokLiveUrl: String? = null,
+    val facebookLiveUrl: String? = null,
+    val instagramLiveUrl: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class LiveCameraNode(
+    @DocumentId val id: String = "",
+    val channelId: String = "",
+    val ownerId: String = "",
+    val ownerName: String = "",
+    val cameraName: String = "",
+    val cameraRole: String = "Kamera Lapangan",
+    val deviceModel: String = "",
+    val rtmpServerUrl: String = "",
+    val streamKey: String = "",
+    val playbackUrl: String? = null,
+    val lensFacing: String = "back", // "back" | "front"
+    val resolution: String = "720p", // "480p" | "720p" | "1080p"
+    val bitrateKbps: Long = 2000L,
+    val status: String = "standby", // "standby" | "on_air" | "offline"
+    val audioMuted: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+enum class SimulcastPlatform(
+    val key: String,
+    val displayName: String,
+    val defaultRtmpUrl: String,
+    val watchUrlHint: String
+) {
+    YOUTUBE(
+        key = "youtube",
+        displayName = "YouTube Live",
+        defaultRtmpUrl = "rtmps://a.rtmps.youtube.com/live2",
+        watchUrlHint = "https://youtube.com/live/..."
+    ),
+    TIKTOK(
+        key = "tiktok",
+        displayName = "TikTok Live",
+        defaultRtmpUrl = "rtmps://push-rtmp-l11-sg.tiktokcdn.com/game",
+        watchUrlHint = "https://www.tiktok.com/@akun/live"
+    ),
+    FACEBOOK(
+        key = "facebook",
+        displayName = "Facebook Live",
+        defaultRtmpUrl = "rtmps://live-api-s.facebook.com:443/rtmp/",
+        watchUrlHint = "https://www.facebook.com/..."
+    ),
+    INSTAGRAM(
+        key = "instagram",
+        displayName = "Instagram Live",
+        defaultRtmpUrl = "rtmps://live-upload.instagram.com:443/rtmp/",
+        watchUrlHint = "https://www.instagram.com/.../live/"
+    );
+
+    companion object {
+        fun fromKey(key: String?): SimulcastPlatform? =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class SimulcastTarget(
+    @DocumentId val id: String = "",
+    val channelId: String = "",
+    val ownerId: String = "",
+    val platform: String = "youtube", // "youtube" | "tiktok" | "facebook" | "instagram" | "custom"
+    val label: String = "",
+    val rtmpServerUrl: String = "",
+    val streamKey: String = "",
+    val watchUrl: String? = null,
+    val enabled: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class EditorialBoxEntry(
+    @DocumentId val id: String = "",
+    val createdBy: String = "",
+    val section: String = "pimpinan", // "pimpinan" | "kontak"
+    val roleTitle: String = "",
+    val memberName: String = "",
+    val sortOrder: Long = 0L,
+    val active: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

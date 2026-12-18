@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Publish
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
@@ -69,6 +70,7 @@ import com.example.ui.theme.BroadcastLiveRed
 import com.example.ui.theme.BroadcastNavy
 import com.example.ui.theme.EditorialGold
 import com.example.ui.theme.VerifiedEmerald
+import com.example.util.PrintHelper
 import com.example.util.ShareHelper
 
 @Composable
@@ -280,6 +282,9 @@ fun WpPostsDashboardTab(
                         ShareHelper.copyLinkToClipboard(context, post.title, link)
                         onCopyPostLink(post)
                     },
+                    onPrint = {
+                        PrintHelper.printArticle(context, post)
+                    },
                     onDelete = { articlePendingDelete = post }
                 )
             }
@@ -353,6 +358,7 @@ private fun WpPostRowCard(
     onTogglePublish: () -> Unit,
     onPreview: () -> Unit,
     onCopyLink: () -> Unit,
+    onPrint: () -> Unit,
     onDelete: () -> Unit
 ) {
     val statusColor = when (post.status) {
@@ -525,6 +531,20 @@ private fun WpPostRowCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
+                }
+
+                IconButton(
+                    onClick = onPrint,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("wp_print_post_${post.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Print,
+                        contentDescription = "Cetak Berita",
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
 
                 IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {

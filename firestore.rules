@@ -125,6 +125,55 @@ service cloud.firestore {
              data.scheduleSummary is string && data.scheduleSummary.size() >= 2 && data.scheduleSummary.size() <= 400 &&
              data.viewerCount is int && data.viewerCount >= 0 &&
              data.live is bool &&
+             (!('activeCameraId' in data) || (data.activeCameraId is string && isValidId(data.activeCameraId))) &&
+             (!('activeCameraName' in data) || (data.activeCameraName is string && data.activeCameraName.size() <= 80)) &&
+             (!('youtubeLiveUrl' in data) || (data.youtubeLiveUrl is string && data.youtubeLiveUrl.size() <= 500)) &&
+             (!('tiktokLiveUrl' in data) || (data.tiktokLiveUrl is string && data.tiktokLiveUrl.size() <= 500)) &&
+             (!('facebookLiveUrl' in data) || (data.facebookLiveUrl is string && data.facebookLiveUrl.size() <= 500)) &&
+             (!('instagramLiveUrl' in data) || (data.instagramLiveUrl is string && data.instagramLiveUrl.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLiveCamera(data) {
+      return data.channelId is string && isValidId(data.channelId) &&
+             data.ownerId is string && isValidId(data.ownerId) &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+             data.cameraName is string && data.cameraName.size() >= 2 && data.cameraName.size() <= 80 &&
+             data.cameraRole is string && data.cameraRole.size() >= 2 && data.cameraRole.size() <= 60 &&
+             data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 80 &&
+             data.rtmpServerUrl is string && data.rtmpServerUrl.size() >= 5 && data.rtmpServerUrl.size() <= 500 &&
+             data.streamKey is string && data.streamKey.size() >= 2 && data.streamKey.size() <= 140 &&
+             (!('playbackUrl' in data) || (data.playbackUrl is string && data.playbackUrl.size() <= 500)) &&
+             data.lensFacing in ['back', 'front'] &&
+             data.resolution in ['480p', '720p', '1080p'] &&
+             data.bitrateKbps is int && data.bitrateKbps >= 300 && data.bitrateKbps <= 15000 &&
+             data.status in ['standby', 'on_air', 'offline'] &&
+             data.audioMuted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSimulcastTarget(data) {
+      return data.channelId is string && isValidId(data.channelId) &&
+             data.ownerId is string && isValidId(data.ownerId) &&
+             data.platform in ['youtube', 'tiktok', 'facebook', 'instagram', 'custom'] &&
+             data.label is string && data.label.size() >= 2 && data.label.size() <= 80 &&
+             data.rtmpServerUrl is string && data.rtmpServerUrl.size() >= 5 && data.rtmpServerUrl.size() <= 500 &&
+             data.streamKey is string && data.streamKey.size() >= 1 && data.streamKey.size() <= 240 &&
+             (!('watchUrl' in data) || (data.watchUrl is string && data.watchUrl.size() <= 500)) &&
+             data.enabled is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidEditorialBoxEntry(data) {
+      return data.createdBy is string && isValidId(data.createdBy) &&
+             data.section in ['pimpinan', 'kontak'] &&
+             data.roleTitle is string && data.roleTitle.size() >= 2 && data.roleTitle.size() <= 100 &&
+             data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 160 &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.active is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -384,7 +433,9 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'ownerId', 'name', 'programTitle', 'programHost',
                          'streamUrl', 'tickerText', 'scheduleSummary',
-                         'viewerCount', 'live', 'createdAt', 'updatedAt'
+                         'viewerCount', 'live', 'activeCameraId', 'activeCameraName',
+                         'youtubeLiveUrl', 'tiktokLiveUrl', 'facebookLiveUrl', 'instagramLiveUrl',
+                         'createdAt', 'updatedAt'
                        ]) &&
                        isValidLiveChannel(incoming());
 
@@ -398,7 +449,9 @@ service cloud.firestore {
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'name', 'programTitle', 'programHost',
                              'streamUrl', 'tickerText', 'scheduleSummary',
-                             'live', 'updatedAt'
+                             'live', 'activeCameraId', 'activeCameraName',
+                             'youtubeLiveUrl', 'tiktokLiveUrl', 'facebookLiveUrl', 'instagramLiveUrl',
+                             'updatedAt'
                            ])
                          ) ||
                          (
@@ -409,6 +462,118 @@ service cloud.firestore {
                        );
 
       allow delete: if isSignedIn() && isValidId(channelId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /live_cameras/{cameraId} {
+      allow get: if isSignedIn() && isValidId(cameraId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+                       isValidId(cameraId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'channelId', 'ownerId', 'ownerName', 'cameraName', 'cameraRole',
+                         'deviceModel', 'rtmpServerUrl', 'streamKey', 'lensFacing',
+                         'resolution', 'bitrateKbps', 'status', 'audioMuted',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'channelId', 'ownerId', 'ownerName', 'cameraName', 'cameraRole',
+                         'deviceModel', 'rtmpServerUrl', 'streamKey', 'playbackUrl', 'lensFacing',
+                         'resolution', 'bitrateKbps', 'status', 'audioMuted',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLiveCamera(incoming()) &&
+                       exists(/databases/$(database)/documents/live_channels/$(incoming().channelId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(cameraId) &&
+                       isValidLiveCamera(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().channelId == existing().channelId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           (existing().ownerId == request.auth.uid || isAdmin()) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'ownerName', 'cameraName', 'cameraRole', 'deviceModel',
+                             'rtmpServerUrl', 'streamKey', 'playbackUrl', 'lensFacing',
+                             'resolution', 'bitrateKbps', 'status', 'audioMuted', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           get(/databases/$(database)/documents/live_channels/$(existing().channelId)).data.ownerId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(cameraId) && (
+        existing().ownerId == request.auth.uid ||
+        isAdmin() ||
+        get(/databases/$(database)/documents/live_channels/$(existing().channelId)).data.ownerId == request.auth.uid
+      );
+    }
+
+    match /simulcast_targets/{targetId} {
+      allow get: if isSignedIn() && isValidId(targetId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(targetId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'channelId', 'ownerId', 'platform', 'label',
+                         'rtmpServerUrl', 'streamKey', 'enabled', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'channelId', 'ownerId', 'platform', 'label',
+                         'rtmpServerUrl', 'streamKey', 'watchUrl', 'enabled',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSimulcastTarget(incoming()) &&
+                       exists(/databases/$(database)/documents/live_channels/$(incoming().channelId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(targetId) &&
+                       isValidSimulcastTarget(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().channelId == existing().channelId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (existing().ownerId == request.auth.uid || isAdmin()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'platform', 'label', 'rtmpServerUrl', 'streamKey', 'watchUrl', 'enabled', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(targetId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /editorial_box/{entryId} {
+      allow get: if isValidId(entryId) && (existing().active == true || (isSignedIn() && (existing().createdBy == request.auth.uid || isAdmin())));
+      allow list: if existing().active == true || (isSignedIn() && (existing().createdBy == request.auth.uid || isAdmin()));
+
+      allow create: if isSignedIn() &&
+                       isValidId(entryId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'createdBy', 'section', 'roleTitle', 'memberName',
+                         'sortOrder', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'createdBy', 'section', 'roleTitle', 'memberName',
+                         'sortOrder', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidEditorialBoxEntry(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(entryId) &&
+                       isValidEditorialBoxEntry(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       (existing().createdBy == request.auth.uid || isAdmin()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'section', 'roleTitle', 'memberName', 'sortOrder', 'active', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(entryId) && (existing().createdBy == request.auth.uid || isAdmin());
     }
 
     match /notifications/{notifId} {

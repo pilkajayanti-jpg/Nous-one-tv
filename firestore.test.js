@@ -476,3 +476,277 @@ test("Ads, LiveChannels, Notifications, and Email-Verified Admin checks work pro
   await assertFails(spoofedAdmin.collection("users").doc(ALICE_UID).get());
   await assertSucceeds(realAdmin.collection("users").doc(ALICE_UID).get());
 });
+
+test("Multi-camera RTMP live_cameras enforce signed-in access, channel existence, and director tally switching", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Alice owns ch_studio_1
+  await assertSucceeds(
+    alice.collection("live_channels").doc("ch_studio_1").set({
+      ownerId: ALICE_UID,
+      name: "Nous One Studio Multi-Cam",
+      programTitle: "Laporan Khusus Multi Kamera",
+      programHost: "Raka Pradipta",
+      streamUrl: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+      tickerText: "LIVE: Siaran langsung dari beberapa titik kamera lapangan.",
+      scheduleSummary: "19:00 WIB - Laporan Khusus",
+      viewerCount: 420,
+      live: true,
+      createdAt: pastTime(),
+      updatedAt: pastTime(),
+    })
+  );
+
+  // Camera must reference an existing channel
+  await assertFails(
+    bob.collection("live_cameras").doc("cam_invalid").set({
+      channelId: "non_existent_channel",
+      ownerId: BOB_UID,
+      ownerName: "Bob Reporter",
+      cameraName: "CAM 2 - HP Lapangan",
+      cameraRole: "Kamera Lapangan",
+      deviceModel: "Pixel 8",
+      rtmpServerUrl: "rtmp://live.nousonetv.id/live",
+      streamKey: "nous-cam-2",
+      lensFacing: "back",
+      resolution: "720p",
+      bitrateKbps: 2000,
+      status: "standby",
+      audioMuted: false,
+      createdAt: pastTime(),
+      updatedAt: pastTime(),
+    })
+  );
+
+  // Alice registers CAM 1 and Bob registers CAM 2 on ch_studio_1
+  await assertSucceeds(
+    alice.collection("live_cameras").doc("cam_1").set({
+      channelId: "ch_studio_1",
+      ownerId: ALICE_UID,
+      ownerName: "Alice Sutradara",
+      cameraName: "CAM 1 - Studio Utama",
+      cameraRole: "Kamera Utama",
+      deviceModel: "Pixel 9 Pro",
+      rtmpServerUrl: "rtmp://live.nousonetv.id/live",
+      streamKey: "nous-cam-1",
+      playbackUrl: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+      lensFacing: "back",
+      resolution: "1080p",
+      bitrateKbps: 3500,
+      status: "on_air",
+      audioMuted: false,
+      createdAt: pastTime(),
+      updatedAt: pastTime(),
+    })
+  );
+
+  await assertSucceeds(
+    bob.collection("live_cameras").doc("cam_2").set({
+      channelId: "ch_studio_1",
+      ownerId: BOB_UID,
+      ownerName: "Bob Reporter",
+      cameraName: "CAM 2 - Lapangan Senayan",
+      cameraRole: "Kamera Lapangan",
+      deviceModel: "Galaxy S24",
+      rtmpServerUrl: "rtmp://live.nousonetv.id/live",
+      streamKey: "nous-cam-2",
+      playbackUrl: "https://test-streams.mux.dev/pts_shift/master.m3u8",
+      lensFacing: "back",
+      resolution: "720p",
+      bitrateKbps: 2000,
+      status: "standby",
+      audioMuted: false,
+      createdAt: pastTime(),
+      updatedAt: pastTime(),
+    })
+  );
+
+  // Unauthenticated guests cannot read RTMP stream keys
+  await assertFails(unauth.collection("live_cameras").where("channelId", "==", "ch_studio_1").get());
+
+  // Signed-in crew can list all connected cameras in the room
+  await assertSucceeds(bob.collection("live_cameras").where("channelId", "==", "ch_studio_1").get());
+
+  // Channel owner Alice (Director) can switch Bob's CAM 2 to on_air and update channel active camera
+  await assertSucceeds(
+    alice.collection("live_cameras").doc("cam_2").update({
+      status: "on_air",
+      updatedAt: pastTime(),
+    })
+  );
+  await assertSucceeds(
+    alice.collection("live_channels").doc("ch_studio_1").update({
+      activeCameraId: "cam_2",
+      activeCameraName: "CAM 2 - Lapangan Senayan",
+      streamUrl: "https://test-streams.mux.dev/pts_shift/master.m3u8",
+      updatedAt: pastTime(),
+    })
+  );
+
+  // Director Alice cannot rewrite Bob's streamKey, and Bob cannot hijack Alice's CAM 1
+  await assertFails(
+    alice.collection("live_cameras").doc("cam_2").update({
+      streamKey: "hijacked-key",
+      updatedAt: pastTime(),
+    })
+  );
+  await assertFails(
+    bob.collection("live_cameras").doc("cam_1").update({
+      status: "offline",
+      updatedAt: pastTime(),
+    })
+  );
+});
+
+test("Editorial box allows public active reads, owner arrangement/editing, and blocks unauthorized edits", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Unauthenticated cannot write editorial_box
+  await assertFails(
+    unauth.collection("editorial_box").doc("ed_unauth").set({
+      createdBy: ALICE_UID,
+      section: "pimpinan",
+      roleTitle: "Pemimpin Umum",
+      memberName: "Anonim",
+      sortOrder: 1,
+      active: true,
+      createdAt: pastTime(),
+      updatedAt: pastTime(),
+    })
+  );
+
+  // Alice creates visible and hidden editorial box entries
+  await assertSucceeds(
+    alice.collection("editorial_box").doc("ed_1").set({
+      createdBy: ALICE_UID,
+      section: "pimpinan",
+      roleTitle: "Pemimpin Redaksi",
+      memberName: "Dr. Ratna Sari Dewi",
+      sortOrder: 1,
+      active: true,
+      createdAt: pastTime(),
+      updatedAt: pastTime(),
+    })
+  );
+  await assertSucceeds(
+    alice.collection("editorial_box").doc("ed_hidden").set({
+      createdBy: ALICE_UID,
+      section: "kontak",
+      roleTitle: "Hotline Rahasia",
+      memberName: "021-5099-0000",
+      sortOrder: 2,
+      active: false,
+      createdAt: pastTime(),
+      updatedAt: pastTime(),
+    })
+  );
+
+  // Public reader can query active entries, but cannot read hidden entry or unfiltered collection
+  await assertSucceeds(unauth.collection("editorial_box").where("active", "==", true).get());
+  await assertFails(unauth.collection("editorial_box").get());
+  await assertFails(unauth.collection("editorial_box").doc("ed_hidden").get());
+
+  // Alice can reorder and update her entry; Bob cannot hijack or delete Alice's entry
+  await assertSucceeds(
+    alice.collection("editorial_box").doc("ed_1").update({
+      sortOrder: 3,
+      memberName: "Dr. Ratna Sari Dewi, M.Si.",
+      updatedAt: pastTime(),
+    })
+  );
+  await assertFails(
+    bob.collection("editorial_box").doc("ed_1").update({
+      sortOrder: 9,
+      updatedAt: pastTime(),
+    })
+  );
+  await assertFails(bob.collection("editorial_box").doc("ed_1").delete());
+});
+
+test("Simulcast targets isolate RTMP stream keys per owner and live_channels expose public social live URLs", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await assertSucceeds(
+    alice.collection("live_channels").doc("ch_sim_1").set({
+      ownerId: ALICE_UID,
+      name: "Nous One Simulcast",
+      programTitle: "Siaran Gabungan Nasional",
+      programHost: "Raka Pradipta",
+      streamUrl: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+      tickerText: "LIVE: Terhubung serentak di YouTube, TikTok, Facebook, dan Instagram Live.",
+      scheduleSummary: "20:00 WIB - Siaran Gabungan",
+      viewerCount: 950,
+      live: true,
+      youtubeLiveUrl: "https://youtube.com/live/nous1",
+      tiktokLiveUrl: "https://www.tiktok.com/@nousonetv/live",
+      facebookLiveUrl: "https://www.facebook.com/nousonetv/live",
+      instagramLiveUrl: "https://www.instagram.com/nousonetv/live/",
+      createdAt: pastTime(),
+      updatedAt: pastTime(),
+    })
+  );
+
+  // Public viewers can read the channel including its public social watch URLs
+  await assertSucceeds(unauth.collection("live_channels").where("live", "==", true).get());
+
+  // Alice saves private YouTube & Facebook RTMP targets
+  await assertSucceeds(
+    alice.collection("simulcast_targets").doc("sim_yt").set({
+      channelId: "ch_sim_1",
+      ownerId: ALICE_UID,
+      platform: "youtube",
+      label: "YouTube Live",
+      rtmpServerUrl: "rtmps://a.rtmps.youtube.com/live2",
+      streamKey: "yt-secret-key-1234",
+      watchUrl: "https://youtube.com/live/nous1",
+      enabled: true,
+      createdAt: pastTime(),
+      updatedAt: pastTime(),
+    })
+  );
+
+  // Alice can list her own simulcast targets scoped by ownerId + channelId
+  await assertSucceeds(
+    alice.collection("simulcast_targets")
+      .where("ownerId", "==", ALICE_UID)
+      .where("channelId", "==", "ch_sim_1")
+      .get()
+  );
+
+  // Unauthenticated and Bob cannot read or mutate Alice's private stream keys
+  await assertFails(unauth.collection("simulcast_targets").doc("sim_yt").get());
+  await assertFails(
+    bob.collection("simulcast_targets")
+      .where("ownerId", "==", ALICE_UID)
+      .where("channelId", "==", "ch_sim_1")
+      .get()
+  );
+  await assertFails(
+    bob.collection("simulcast_targets").doc("sim_yt").update({
+      enabled: false,
+      updatedAt: pastTime(),
+    })
+  );
+
+  // Alice can update her own simulcast target and channel social live URLs
+  await assertSucceeds(
+    alice.collection("simulcast_targets").doc("sim_yt").update({
+      enabled: false,
+      updatedAt: pastTime(),
+    })
+  );
+  await assertSucceeds(
+    alice.collection("live_channels").doc("ch_sim_1").update({
+      youtubeLiveUrl: "https://youtube.com/live/nous2",
+      updatedAt: pastTime(),
+    })
+  );
+});
+
+

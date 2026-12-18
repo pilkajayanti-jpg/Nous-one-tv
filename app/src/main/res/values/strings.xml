@@ -13,4 +13,9 @@
     <string name="advertorial_badge">ADVERTORIAL</string>
     <string name="sponsored_badge">IKLAN BERBAYAR</string>
     <string name="editorial_box_title">Box Redaksi Nous One TV</string>
+    <string name="admin_login_title">Masuk Admin Redaksi</string>
+    <string name="admin_username_label">Username Admin</string>
+    <string name="admin_password_label">Kata Sandi</string>
+    <string name="admin_login_button">Masuk sebagai Admin</string>
+    <string name="admin_logout_button">Keluar dari Sesi Admin</string>
 </resources>

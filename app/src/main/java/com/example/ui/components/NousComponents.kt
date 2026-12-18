@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -17,10 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Campaign
@@ -74,6 +77,7 @@ import com.example.util.ShareHelper
 fun NousOneTopAppBar(
     unreadNotifications: Int,
     isSignedIn: Boolean,
+    isAdminLoggedIn: Boolean = false,
     onNotificationsClick: () -> Unit,
     onLiveQuickClick: () -> Unit,
     onProfileClick: () -> Unit,
@@ -98,17 +102,19 @@ fun NousOneTopAppBar(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = BroadcastNavy,
+                    color = Color.White,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+                    shadowElevation = 1.dp,
                     modifier = Modifier.padding(end = 10.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.logo_nous_one_tv),
-                        contentDescription = "Logo Nous One TV",
+                        contentDescription = "Logo NOUS1",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .height(34.dp)
-                            .width(120.dp)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .height(38.dp)
+                            .widthIn(min = 104.dp, max = 132.dp)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -168,7 +174,36 @@ fun NousOneTopAppBar(
                     }
                 }
 
-                if (isSignedIn) {
+                if (isAdminLoggedIn) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = BroadcastNavy,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .border(1.dp, BroadcastElectricCyan, RoundedCornerShape(50))
+                            .clickable(onClick = onProfileClick)
+                            .testTag("profile_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AdminPanelSettings,
+                                contentDescription = "Akun Admin dan Pengaturan",
+                                tint = BroadcastElectricCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "ADMIN",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BroadcastElectricCyan,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                } else if (isSignedIn) {
                     IconButton(
                         onClick = onProfileClick,
                         modifier = Modifier

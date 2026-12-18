@@ -122,14 +122,22 @@ fun AuthScreen(
 
                         Spacer(modifier = Modifier.height(18.dp))
 
-                        Image(
-                            painter = painterResource(id = R.drawable.logo_nous_one_tv),
-                            contentDescription = "Nous One TV",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(88.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.White,
+                            shadowElevation = 2.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.logo_nous_one_tv),
+                                contentDescription = "Logo NOUS1",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(88.dp)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(12.dp))
 

@@ -56,6 +56,7 @@ import com.example.ui.theme.BroadcastNavy
 import com.example.ui.theme.EditorialGold
 import com.example.ui.theme.VerifiedEmerald
 import com.example.util.ShareHelper
+import java.util.Locale
 
 @Composable
 fun AnalyticsDashboardScreen(
@@ -155,7 +156,7 @@ fun AnalyticsDashboardScreen(
                             )
                             KpiCard(
                                 title = "Engagement Rate",
-                                value = "${String.format("%.1f", engagementRate)}%",
+                                value = "${String.format(Locale.US, "%.1f", engagementRate)}%",
                                 subtitle = "${ShareHelper.formatCompactNumber(totalLikes)} Suka",
                                 icon = Icons.Default.ThumbUp,
                                 accent = VerifiedEmerald,
@@ -173,7 +174,7 @@ fun AnalyticsDashboardScreen(
                             )
                             KpiCard(
                                 title = "CTR Iklan & Advetorial",
-                                value = "${String.format("%.2f", adCtr)}%",
+                                value = "${String.format(Locale.US, "%.2f", adCtr)}%",
                                 subtitle = "${ShareHelper.formatCompactNumber(totalAdImpressions)} Impresi",
                                 icon = Icons.Default.Campaign,
                                 accent = EditorialGold,
@@ -229,7 +230,7 @@ fun AnalyticsDashboardScreen(
                                     )
                                 }
                                 Text(
-                                    text = "Skor Interaksi: ${String.format("%.1f", score)}%",
+                                    text = "Skor Interaksi: ${String.format(Locale.US, "%.1f", score)}%",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = VerifiedEmerald
                                 )

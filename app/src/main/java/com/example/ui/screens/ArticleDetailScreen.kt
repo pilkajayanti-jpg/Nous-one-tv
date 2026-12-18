@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ThumbUp
@@ -93,6 +94,7 @@ import com.example.ui.theme.BroadcastLiveRed
 import com.example.ui.theme.BroadcastNavy
 import com.example.ui.theme.EditorialGold
 import com.example.ui.theme.VerifiedEmerald
+import com.example.util.PrintHelper
 import com.example.util.ShareHelper
 import com.example.util.VideoStreamHelper
 
@@ -111,6 +113,7 @@ fun ArticleDetailScreen(
     onToggleBookmark: () -> Unit,
     onShare: () -> Unit,
     onCopyLink: (String, String) -> Unit,
+    onVideoPlaybackStarted: () -> Unit = {},
     onSubmitComment: (String, () -> Unit) -> Unit,
     onFlagComment: (String) -> Unit,
     onAdImpression: (String) -> Unit,
@@ -174,6 +177,23 @@ fun ArticleDetailScreen(
                                 contentDescription = "Salin Tautan Artikel"
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = {
+                            PrintHelper.printArticle(context, article) { result ->
+                                result.onFailure { err ->
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(err.localizedMessage ?: "Gagal mencetak berita.")
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("detail_print_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Print,
+                            contentDescription = "Cetak Berita"
+                        )
                     }
                     IconButton(
                         onClick = {
@@ -355,6 +375,7 @@ fun ArticleDetailScreen(
                 if (showVideoPlayer && !videoUrl.isNullOrBlank()) {
                     ArticleVideoPlayer(
                         streamUrl = videoUrl,
+                        onPlaybackStarted = onVideoPlaybackStarted,
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
@@ -508,6 +529,25 @@ fun ArticleDetailScreen(
                             Text("Bagikan Link Video Berita")
                         }
                     }
+
+                    OutlinedButton(
+                        onClick = {
+                            PrintHelper.printArticle(context, article) { result ->
+                                result.onFailure { err ->
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(err.localizedMessage ?: "Gagal mencetak berita.")
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("print_article_button")
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Cetak Berita / Simpan PDF")
+                    }
                 }
             }
 
@@ -653,11 +693,13 @@ fun ArticleDetailScreen(
 @Composable
 private fun ArticleVideoPlayer(
     streamUrl: String,
+    onPlaybackStarted: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var isPlaying by remember(streamUrl) { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
+    var reportedPlaybackForUrl by remember(streamUrl) { mutableStateOf(false) }
 
     val initialUrl = remember(streamUrl) {
         VideoStreamHelper.resolvePlayableUrl(streamUrl)
@@ -690,11 +732,19 @@ private fun ArticleVideoPlayer(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     playbackError = null
+                    if (exoPlayer.playWhenReady && !reportedPlaybackForUrl) {
+                        reportedPlaybackForUrl = true
+                        onPlaybackStarted()
+                    }
                 }
             }
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                if (playing && !reportedPlaybackForUrl) {
+                    reportedPlaybackForUrl = true
+                    onPlaybackStarted()
+                }
             }
         }
         exoPlayer.addListener(listener)

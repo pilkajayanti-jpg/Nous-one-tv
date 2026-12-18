@@ -18,9 +18,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Create
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -68,6 +70,8 @@ import com.example.ui.screens.LiveStreamScreen
 import com.example.ui.screens.NotificationsBottomSheet
 import com.example.ui.screens.ProfileSettingsDialog
 import com.example.ui.screens.StudioRedaksiScreen
+import com.example.ui.theme.BroadcastElectricCyan
+import com.example.ui.theme.BroadcastNavy
 import com.example.ui.theme.NousOneTvTheme
 import com.example.ui.viewmodel.NousOneViewModel
 import com.example.util.NotificationHelper
@@ -139,7 +143,7 @@ private enum class MainDestination(
     LIVE("Live TV", Icons.Default.LiveTv, "nav_live"),
     CATEGORIES("Kategori", Icons.Default.Category, "nav_categories"),
     EDITORIAL_BOX("Redaksi", Icons.Default.Info, "nav_editorial_box"),
-    STUDIO("Redaksi", Icons.Default.Create, "nav_studio"),
+    STUDIO("Terbitkan", Icons.Default.Create, "nav_studio"),
     ANALYTICS("Statistik", Icons.Default.Analytics, "nav_analytics")
 }
 
@@ -183,7 +187,9 @@ fun AppNavigation(
                         currentUserId = user?.uid,
                         currentUserName = user?.displayName ?: "Pembaca Nous One",
                         currentUserEmail = user?.email ?: "",
-                        currentUserPhotoUrl = user?.photoUrl?.toString()
+                        currentUserPhotoUrl = user?.photoUrl?.toString(),
+                        isDirectorAdmin = user?.email.equals("pilkajayanti@gmail.com", ignoreCase = true) &&
+                            user?.isEmailVerified == true
                     )
                 }
             }
@@ -212,6 +218,9 @@ private fun MainNousOneShell(
     val categoriesState by viewModel.categoriesState.collectAsStateWithLifecycle()
     val myCategoriesState by viewModel.myCategoriesState.collectAsStateWithLifecycle()
     val liveChannelsState by viewModel.liveChannelsState.collectAsStateWithLifecycle()
+    val liveCamerasState by viewModel.liveCamerasState.collectAsStateWithLifecycle()
+    val simulcastTargetsState by viewModel.simulcastTargetsState.collectAsStateWithLifecycle()
+    val editorialBoxState by viewModel.editorialBoxState.collectAsStateWithLifecycle()
     val activeAdsState by viewModel.activeAdsState.collectAsStateWithLifecycle()
     val myAdsState by viewModel.myAdsState.collectAsStateWithLifecycle()
     val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
@@ -229,11 +238,16 @@ private fun MainNousOneShell(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val pushAlertsEnabled by viewModel.pushAlertsEnabled.collectAsStateWithLifecycle()
     val lastNotifiedId by viewModel.lastNotifiedId.collectAsStateWithLifecycle()
+    val isAdminLoggedIn by viewModel.isAdminLoggedIn.collectAsStateWithLifecycle()
+    val adminUsername by viewModel.adminUsername.collectAsStateWithLifecycle()
+    val isAdminAuthenticating by viewModel.isAdminAuthenticating.collectAsStateWithLifecycle()
 
     var currentTabIndex by remember { mutableIntStateOf(0) }
+    var studioOpenEditorSignal by remember { mutableIntStateOf(0) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
     var showSignInDialog by remember { mutableStateOf(false) }
+    var signInDialogStartAdminTab by remember { mutableStateOf(true) }
 
     val incomingDeepLink by deepLinkUriFlow.collectAsStateWithLifecycle()
 
@@ -245,23 +259,25 @@ private fun MainNousOneShell(
 
     LaunchedEffect(viewModel) {
         viewModel.authPromptEvents.collectLatest {
+            signInDialogStartAdminTab = !isAdminLoggedIn
             showSignInDialog = true
         }
     }
 
-    val destinations = remember(viewModel.isSignedIn) {
-        if (viewModel.isSignedIn) {
+    val destinations = remember(viewModel.isSignedIn, isAdminLoggedIn) {
+        if (viewModel.isSignedIn || isAdminLoggedIn) {
             listOf(
                 MainDestination.HOME,
                 MainDestination.LIVE,
-                MainDestination.CATEGORIES,
                 MainDestination.STUDIO,
+                MainDestination.CATEGORIES,
                 MainDestination.ANALYTICS
             )
         } else {
             listOf(
                 MainDestination.HOME,
                 MainDestination.LIVE,
+                MainDestination.STUDIO,
                 MainDestination.CATEGORIES,
                 MainDestination.EDITORIAL_BOX
             )
@@ -331,6 +347,7 @@ private fun MainNousOneShell(
             },
             onShare = { viewModel.recordShare(activeArticle.id) },
             onCopyLink = { _, _ -> },
+            onVideoPlaybackStarted = { viewModel.recordVideoPlay(activeArticle.id) },
             onSubmitComment = { text, clear -> viewModel.submitComment(activeArticle, text, clear) },
             onFlagComment = { commentId -> viewModel.flagComment(commentId) },
             onAdImpression = { adId -> viewModel.recordAdImpression(adId) },
@@ -345,19 +362,37 @@ private fun MainNousOneShell(
             Scaffold(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                floatingActionButton = {
+                    if (destinations[safeTabIndex] == MainDestination.HOME) {
+                        ExtendedFloatingActionButton(
+                            onClick = {
+                                studioOpenEditorSignal++
+                                val studioIdx = destinations.indexOf(MainDestination.STUDIO)
+                                if (studioIdx >= 0) currentTabIndex = studioIdx
+                            },
+                            icon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            text = { Text("Tulis Berita") },
+                            containerColor = BroadcastElectricCyan,
+                            contentColor = BroadcastNavy,
+                            modifier = Modifier.testTag("home_publish_fab")
+                        )
+                    }
+                },
                 topBar = {
                     NousOneTopAppBar(
                         unreadNotifications = unreadNotificationsCount,
                         isSignedIn = viewModel.isSignedIn,
+                        isAdminLoggedIn = isAdminLoggedIn,
                         onNotificationsClick = { showNotificationsSheet = true },
                         onLiveQuickClick = {
                             val liveIdx = destinations.indexOf(MainDestination.LIVE)
                             if (liveIdx >= 0) currentTabIndex = liveIdx
                         },
                         onProfileClick = {
-                            if (viewModel.isSignedIn) {
+                            if (viewModel.isSignedIn || isAdminLoggedIn) {
                                 showProfileDialog = true
                             } else {
+                                signInDialogStartAdminTab = true
                                 showSignInDialog = true
                             }
                         }
@@ -431,13 +466,31 @@ private fun MainNousOneShell(
 
                             MainDestination.LIVE -> LiveStreamScreen(
                                 channelsState = liveChannelsState,
+                                camerasState = liveCamerasState,
+                                simulcastTargetsState = simulcastTargetsState,
                                 selectedChannelId = selectedChannelId,
                                 activeAds = activeAds,
                                 currentUserId = viewModel.currentUserId ?: "",
+                                isDirectorAdmin = viewModel.isDirectorAdmin,
+                                isAdminLoggedIn = isAdminLoggedIn,
+                                isSignedIn = viewModel.isSignedIn,
+                                onRequireSignIn = { viewModel.requestSignInPrompt() },
                                 onSelectChannel = viewModel::selectLiveChannel,
                                 onUpdateChannel = viewModel::updateLiveChannelInfo,
+                                onCreateStudioChannel = { name, prog, host, url, ticker ->
+                                    viewModel.createLiveStudioChannel(name, prog, host, url, ticker)
+                                },
+                                onRegisterCamera = viewModel::registerCameraNode,
+                                onUpdateCameraStatus = viewModel::updateCameraNodeStatus,
+                                onSwitchCameraOnAir = viewModel::switchCameraOnAir,
+                                onRemoveCamera = viewModel::removeCameraNode,
+                                onUpsertSimulcastTarget = viewModel::upsertSimulcastTarget,
+                                onToggleSimulcastTarget = viewModel::toggleSimulcastTarget,
+                                onDeleteSimulcastTarget = viewModel::deleteSimulcastTarget,
+                                onUpdateChannelSimulcastLinks = viewModel::updateLiveChannelSimulcastLinks,
                                 onAdImpression = viewModel::recordAdImpression,
                                 onAdClick = { ad -> viewModel.recordAdClick(ad.id) },
+                                onLivePlaybackStarted = { channelId -> viewModel.recordLiveWatch(channelId) },
                                 onCopyLiveLink = {
                                     scope.launch {
                                         snackbarHostState.showSnackbar("Link siaran langsung berhasil disalin!")
@@ -451,6 +504,7 @@ private fun MainNousOneShell(
                                 articlesState = articlesState,
                                 currentUserId = viewModel.currentUserId,
                                 isSignedIn = viewModel.isSignedIn,
+                                isAdminLoggedIn = isAdminLoggedIn,
                                 onRequireSignIn = { viewModel.requestSignInPrompt() },
                                 onSelectCategoryToRead = { catId ->
                                     viewModel.selectCategory(catId)
@@ -462,7 +516,21 @@ private fun MainNousOneShell(
                                 onDeleteCategory = viewModel::deleteCategory
                             )
 
-                            MainDestination.EDITORIAL_BOX -> EditorialBoxTab()
+                            MainDestination.EDITORIAL_BOX -> EditorialBoxTab(
+                                editorialBoxState = editorialBoxState,
+                                isSignedIn = viewModel.isSignedIn,
+                                isAdminLoggedIn = isAdminLoggedIn,
+                                adminUsername = adminUsername,
+                                isSubmitting = isSubmitting,
+                                onOpenAdminLogin = {
+                                    signInDialogStartAdminTab = true
+                                    showSignInDialog = true
+                                },
+                                onUpsertEntry = viewModel::upsertEditorialBoxEntry,
+                                onMoveEntry = viewModel::moveEditorialBoxEntry,
+                                onDeleteEntry = viewModel::deleteEditorialBoxEntry,
+                                onResetDefaults = viewModel::resetEditorialBoxToDefaults
+                            )
 
                             MainDestination.STUDIO -> StudioRedaksiScreen(
                                 categoriesState = categoriesState,
@@ -470,8 +538,12 @@ private fun MainNousOneShell(
                                 publishedArticlesState = articlesState,
                                 moderationCommentsState = moderationCommentsState,
                                 myAdsState = myAdsState,
+                                editorialBoxState = editorialBoxState,
                                 isSubmitting = isSubmitting,
                                 isSignedIn = viewModel.isSignedIn,
+                                isAdminLoggedIn = isAdminLoggedIn,
+                                adminUsername = adminUsername,
+                                openEditorSignal = studioOpenEditorSignal,
                                 onRequireSignIn = { viewModel.requestSignInPrompt() },
                                 onPublishArticle = viewModel::publishArticle,
                                 onUpdateArticle = viewModel::updateArticle,
@@ -486,7 +558,11 @@ private fun MainNousOneShell(
                                 onModerateComment = viewModel::moderateComment,
                                 onDeleteComment = viewModel::deleteComment,
                                 onCreateAdCampaign = viewModel::createAdCampaign,
-                                onToggleAdActive = viewModel::toggleAdActive
+                                onToggleAdActive = viewModel::toggleAdActive,
+                                onUpsertEditorialBoxEntry = viewModel::upsertEditorialBoxEntry,
+                                onMoveEditorialBoxEntry = viewModel::moveEditorialBoxEntry,
+                                onDeleteEditorialBoxEntry = viewModel::deleteEditorialBoxEntry,
+                                onResetEditorialBoxDefaults = viewModel::resetEditorialBoxToDefaults
                             )
 
                             MainDestination.ANALYTICS -> AnalyticsDashboardScreen(
@@ -505,6 +581,7 @@ private fun MainNousOneShell(
         NotificationsBottomSheet(
             notificationsState = notificationsState,
             isSignedIn = viewModel.isSignedIn,
+            isAdminLoggedIn = isAdminLoggedIn,
             onRequireSignIn = {
                 showNotificationsSheet = false
                 viewModel.requestSignInPrompt()
@@ -515,7 +592,7 @@ private fun MainNousOneShell(
         )
     }
 
-    if (showProfileDialog && viewModel.isSignedIn) {
+    if (showProfileDialog && (viewModel.isSignedIn || isAdminLoggedIn)) {
         ProfileSettingsDialog(
             displayName = viewModel.currentUserName,
             email = viewModel.currentUserEmail,
@@ -523,6 +600,25 @@ private fun MainNousOneShell(
             themeMode = themeMode,
             pushAlertsEnabled = pushAlertsEnabled,
             bookmarksCount = bookmarks.size,
+            isGoogleSignedIn = viewModel.isSignedIn,
+            isAdminLoggedIn = isAdminLoggedIn,
+            adminUsername = adminUsername,
+            isAdminAuthenticating = isAdminAuthenticating,
+            onOpenAdminLogin = {
+                showProfileDialog = false
+                signInDialogStartAdminTab = true
+                showSignInDialog = true
+            },
+            onLogoutAdmin = {
+                showProfileDialog = false
+                viewModel.logoutAdmin()
+            },
+            onChangeAdminPassword = viewModel::changeAdminPassword,
+            onGoogleConnectClick = {
+                showProfileDialog = false
+                signInDialogStartAdminTab = false
+                showSignInDialog = true
+            },
             onThemeModeChange = viewModel::setThemeMode,
             onPushAlertsChange = viewModel::setPushAlertsEnabled,
             onSignOut = {
@@ -536,7 +632,10 @@ private fun MainNousOneShell(
     if (showSignInDialog) {
         GoogleSignInDialog(
             themeMode = themeMode,
+            isAdminAuthenticating = isAdminAuthenticating,
+            initialAdminTab = signInDialogStartAdminTab,
             onThemeModeChange = viewModel::setThemeMode,
+            onAdminLogin = viewModel::loginAdmin,
             onAuthSuccess = { showSignInDialog = false },
             onDismiss = { showSignInDialog = false }
         )

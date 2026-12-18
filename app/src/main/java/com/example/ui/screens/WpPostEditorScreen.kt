@@ -27,11 +27,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Preview
 import androidx.compose.material.icons.filled.Publish
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Title
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -46,6 +49,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -247,8 +251,7 @@ fun WpPostEditorScreen(
 
                 IconButton(
                     onClick = { showFullPreviewDialog = true },
-                    enabled = title.isNotBlank() || content.isNotBlank(),
-                    modifier = Modifier.size(36.dp)
+                    enabled = title.isNotBlank() || content.isNotBlank()
                 ) {
                     Icon(Icons.Default.Preview, contentDescription = "Pratinjau Pos")
                 }
@@ -281,6 +284,16 @@ fun WpPostEditorScreen(
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
             val isWideEditor = maxWidth >= 720.dp
 
+            val applyTemplate: (String, String, String, String, String?) -> Unit = { tplTitle, tplSummary, tplBody, tplType, tplVideo ->
+                if (title.isBlank()) title = tplTitle
+                if (summary.isBlank()) summary = tplSummary
+                content = if (content.isBlank()) tplBody else "$content\n\n$tplBody"
+                articleType = tplType
+                if (!tplVideo.isNullOrBlank() && videoStreamUrl.isBlank()) {
+                    videoStreamUrl = tplVideo
+                }
+            }
+
             if (isWideEditor) {
                 Row(
                     modifier = Modifier
@@ -301,7 +314,8 @@ fun WpPostEditorScreen(
                             content = content,
                             onContentChange = { content = it },
                             wordCount = wordCount,
-                            estMinutes = estMinutes
+                            estMinutes = estMinutes,
+                            onApplyTemplate = applyTemplate
                         )
                     }
                     LazyColumn(
@@ -309,6 +323,9 @@ fun WpPostEditorScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         editorSidebarItems(
+                            title = title,
+                            summary = summary,
+                            wordCount = wordCount,
                             categories = categories,
                             selectedCat = selectedCat,
                             onSelectCat = { selectedCat = it },
@@ -353,9 +370,13 @@ fun WpPostEditorScreen(
                         content = content,
                         onContentChange = { content = it },
                         wordCount = wordCount,
-                        estMinutes = estMinutes
+                        estMinutes = estMinutes,
+                        onApplyTemplate = applyTemplate
                     )
                     editorSidebarItems(
+                        title = title,
+                        summary = summary,
+                        wordCount = wordCount,
                         categories = categories,
                         selectedCat = selectedCat,
                         onSelectCat = { selectedCat = it },
@@ -463,8 +484,95 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editorCanvasItems(
     content: String,
     onContentChange: (String) -> Unit,
     wordCount: Int,
-    estMinutes: Int
+    estMinutes: Int,
+    onApplyTemplate: (title: String, summary: String, body: String, articleType: String, videoUrl: String?) -> Unit
 ) {
+    item {
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = BroadcastElectricCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Template Cepat Redaksi (1-Ketuk)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        OutlinedButton(
+                            onClick = {
+                                onApplyTemplate(
+                                    "[BREAKING NEWS] Perkembangan Terkini dari Lapangan",
+                                    "Laporan cepat kejadian aktual yang berdampak langsung bagi publik.",
+                                    "JAKARTA — Tim liputan Nous One TV melaporkan perkembangan terbaru langsung dari lokasi kejadian.\n\nFAKTA UTAMA\n• Kronologi peristiwa mulai pukul ...\n• Pernyataan resmi pihak berwenang...\n\nDAMPAK & TINDAK LANJUT\nMasyarakat diimbau terus memantau pembaruan resmi di portal NOUS1.",
+                                    "headline",
+                                    null
+                                )
+                            },
+                            modifier = Modifier.testTag("template_breaking_news")
+                        ) {
+                            Text("Breaking News")
+                        }
+                    }
+                    item {
+                        OutlinedButton(
+                            onClick = {
+                                onApplyTemplate(
+                                    "[VIDEO LIPUTAN] Sorotan Khusus Redaksi Nous One TV",
+                                    "Saksikan tayangan video eksklusif beserta rangkuman analisis mendalam.",
+                                    "NOUS ONE TV — Berikut laporan video lengkap beserta poin wawancara bersama narasumber utama.\n\nSOROTAN VIDEO\n• Latar belakang isu...\n• Kutipan penting narasumber...",
+                                    "headline",
+                                    VideoStreamHelper.STREAM_STUDIO_UTAMA_HLS
+                                )
+                            },
+                            modifier = Modifier.testTag("template_video_liputan")
+                        ) {
+                            Text("Liputan Video")
+                        }
+                    }
+                    item {
+                        OutlinedButton(
+                            onClick = {
+                                onApplyTemplate(
+                                    "Laporan Lapangan: Fakta & Suara Warga di Daerah",
+                                    "Liputan langsung kondisi terkini dan aspirasi masyarakat setempat.",
+                                    "LAPORAN KHUSUS — Reporter Nous One TV meninjau langsung situasi di lapangan.\n\nTEMUAN LAPANGAN\nWarga menyampaikan bahwa...\n\nRESPONS PEMERINTAH\nPihak terkait menjadwalkan langkah penanganan pada...",
+                                    "news",
+                                    null
+                                )
+                            },
+                            modifier = Modifier.testTag("template_laporan_lapangan")
+                        ) {
+                            Text("Laporan Lapangan")
+                        }
+                    }
+                    item {
+                        OutlinedButton(
+                            onClick = {
+                                onApplyTemplate(
+                                    "Opini & Analisis Tajam: Membedah Kebijakan Publik",
+                                    "Sudut pandang objektif dan analitis mengungkap kebenaran di balik isu strategis.",
+                                    "ANALISIS REDAKSI — Berpikir tajam berarti melihat melampaui permukaan berita.\n\nARGUMENTASI UTAMA\n1. Konteks kebijakan saat ini...\n2. Alternatif solusi terukur...",
+                                    "news",
+                                    null
+                                )
+                            },
+                            modifier = Modifier.testTag("template_opini")
+                        ) {
+                            Text("Opini")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     item {
         Card(
             shape = RoundedCornerShape(16.dp),
@@ -566,6 +674,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editorCanvasItems(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.editorSidebarItems(
+    title: String,
+    summary: String,
+    wordCount: Int,
     categories: List<Category>,
     selectedCat: Category?,
     onSelectCat: (Category) -> Unit,
@@ -589,6 +700,73 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editorSidebarItems(
     showVideoPreview: Boolean,
     onToggleVideoPreview: () -> Unit
 ) {
+    item {
+        val checks = listOf(
+            "Judul kuat (min. 15 karakter)" to (title.trim().length >= 15),
+            "Kutipan / teras berita jelas" to (summary.trim().length >= 10),
+            "Naskah lengkap (min. 30 kata)" to (wordCount >= 30),
+            "Gambar unggulan terpasang" to !uploadedImageData.isNullOrBlank(),
+            "Kategori atau video siap tayang" to (selectedCat != null || videoStreamUrl.isNotBlank())
+        )
+        val passedCount = checks.count { it.second }
+        val readinessProgress = passedCount / checks.size.toFloat()
+
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Skor Jangkauan & Kualitas Pos",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (passedCount >= 4) VerifiedEmerald.copy(alpha = 0.16f) else EditorialGold.copy(alpha = 0.2f)
+                    ) {
+                        Text(
+                            text = "${(readinessProgress * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (passedCount >= 4) VerifiedEmerald else EditorialGold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { readinessProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = if (passedCount >= 4) VerifiedEmerald else BroadcastElectricCyan
+                )
+                checks.forEach { (label, ok) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (ok) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                            contentDescription = null,
+                            tint = if (ok) VerifiedEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     item {
         Card(
             shape = RoundedCornerShape(16.dp),

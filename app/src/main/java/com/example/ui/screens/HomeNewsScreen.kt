@@ -147,7 +147,7 @@ fun HomeNewsScreen(
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    contentPadding = PaddingValues(bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
@@ -327,7 +327,7 @@ fun HomeNewsScreen(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Coba pilih kategori lain atau unggah liputan baru melalui menu Redaksi & Upload.",
+                                        text = "Coba pilih kategori lain atau ketuk tombol Tulis Berita untuk menerbitkan berita baru.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

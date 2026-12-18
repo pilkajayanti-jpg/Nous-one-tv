@@ -7,8 +7,12 @@ import com.example.data.model.Article
 import com.example.data.model.Bookmark
 import com.example.data.model.Category
 import com.example.data.model.Comment
+import com.example.data.model.EditorialBoxEntry
+import com.example.data.model.LiveCameraNode
 import com.example.data.model.LiveChannel
 import com.example.data.model.NewsNotification
+import com.example.data.model.SimulcastPlatform
+import com.example.data.model.SimulcastTarget
 import com.example.data.model.UserProfile
 import com.example.util.VideoStreamHelper
 import com.google.firebase.Firebase
@@ -41,6 +45,11 @@ class NousOneRepository(
     private fun requireUserId(): String {
         return auth.currentUser?.uid
             ?: throw IllegalStateException("Silakan masuk dengan Google terlebih dahulu.")
+    }
+
+    private fun isAdminUser(): Boolean {
+        val user = auth.currentUser ?: return false
+        return user.email.equals("pilkajayanti@gmail.com", ignoreCase = true) && user.isEmailVerified
     }
 
     private fun <T> Flow<T>.guardFirestoreErrors(uid: String?, operation: OperationType, path: String): Flow<T> =
@@ -204,6 +213,85 @@ class NousOneRepository(
             }
             .guardFirestoreErrors(null, OperationType.LIST, "live_channels")
 
+    fun observeLiveCameras(channelId: String?, userId: String?): Flow<List<LiveCameraNode>> = flow {
+        if (channelId.isNullOrBlank() || userId.isNullOrBlank() || auth.currentUser?.uid != userId) {
+            emit(emptyList())
+            return@flow
+        }
+        emitAll(
+            db.collection("live_cameras")
+                .whereEqualTo("channelId", channelId)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(LiveCameraNode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedWith(
+                            compareBy<LiveCameraNode> {
+                                when (it.status) {
+                                    "on_air" -> 0
+                                    "standby" -> 1
+                                    else -> 2
+                                }
+                            }.thenBy { it.cameraName.lowercase() }
+                        )
+                }
+                .guardFirestoreErrors(userId, OperationType.LIST, "live_cameras")
+        )
+    }
+
+    fun observeSimulcastTargets(channelId: String?, userId: String?): Flow<List<SimulcastTarget>> = flow {
+        if (channelId.isNullOrBlank() || userId.isNullOrBlank() || auth.currentUser?.uid != userId) {
+            emit(emptyList())
+            return@flow
+        }
+        emitAll(
+            db.collection("simulcast_targets")
+                .whereEqualTo("ownerId", userId)
+                .whereEqualTo("channelId", channelId)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(SimulcastTarget::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedWith(compareBy<SimulcastTarget> {
+                            when (it.platform) {
+                                "youtube" -> 0
+                                "tiktok" -> 1
+                                "facebook" -> 2
+                                "instagram" -> 3
+                                else -> 4
+                            }
+                        }.thenBy { it.label.lowercase() })
+                }
+                .guardFirestoreErrors(userId, OperationType.LIST, "simulcast_targets")
+        )
+    }
+
+    fun observeEditorialBoxEntries(): Flow<List<EditorialBoxEntry>> =
+        db.collection("editorial_box")
+            .whereEqualTo("active", true)
+            .snapshots()
+            .map { snapshot ->
+                val list = snapshot.toObjects(EditorialBoxEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedWith(compareBy<EditorialBoxEntry> { it.section }.thenBy { it.sortOrder })
+                if (list.isEmpty() && auth.currentUser == null) EditorialBoxDefaults.entries else list
+            }
+            .guardFirestoreErrors(null, OperationType.LIST, "editorial_box")
+
+    fun observeMyEditorialBoxEntries(userId: String?): Flow<List<EditorialBoxEntry>> = flow {
+        if (userId.isNullOrBlank() || auth.currentUser?.uid != userId) {
+            emit(emptyList())
+            return@flow
+        }
+        emitAll(
+            db.collection("editorial_box")
+                .whereEqualTo("createdBy", userId)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(EditorialBoxEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedWith(compareBy<EditorialBoxEntry> { it.section }.thenBy { it.sortOrder })
+                }
+                .guardFirestoreErrors(userId, OperationType.LIST, "editorial_box")
+        )
+    }
+
     fun observeNotifications(): Flow<List<NewsNotification>> =
         db.collection("notifications")
             .whereEqualTo("active", true)
@@ -293,6 +381,11 @@ class NousOneRepository(
             val existingNotifs = db.collection("notifications").whereEqualTo("active", true).limit(1).get().await()
             if (existingNotifs.isEmpty) {
                 seedInitialNotifications(uid)
+            }
+
+            val existingEditorialBox = db.collection("editorial_box").whereEqualTo("active", true).limit(1).get().await()
+            if (existingEditorialBox.isEmpty) {
+                seedInitialEditorialBox(uid)
             }
 
             Result.success(Unit)
@@ -439,6 +532,22 @@ class NousOneRepository(
                 "createdAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null } as Map<String, Any>
             db.collection("notifications").document(notif.id).set(payload).await()
+        }
+    }
+
+    private suspend fun seedInitialEditorialBox(uid: String) {
+        EditorialBoxDefaults.entries.forEach { entry ->
+            val payload = mapOf(
+                "createdBy" to uid,
+                "section" to entry.section,
+                "roleTitle" to entry.roleTitle,
+                "memberName" to entry.memberName,
+                "sortOrder" to entry.sortOrder,
+                "active" to entry.active,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("editorial_box").document(entry.id).set(payload).await()
         }
     }
 
@@ -994,6 +1103,534 @@ class NousOneRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun createLiveChannel(
+        name: String,
+        programTitle: String,
+        programHost: String,
+        streamUrl: String,
+        tickerText: String
+    ): Result<String> {
+        var docPath = "live_channels"
+        return try {
+            val uid = requireUserId()
+            val cleanName = name.trim()
+            val cleanProgram = programTitle.trim()
+            val cleanHost = programHost.trim().ifBlank { "Tim Redaksi Nous One" }
+            val cleanStream = streamUrl.trim().ifBlank { VideoStreamHelper.STREAM_STUDIO_UTAMA_HLS }
+            val cleanTicker = tickerText.trim().ifBlank {
+                "LIVE MULTI-KAMERA: Siaran langsung terhubung dengan beberapa kamera ponsel di lapangan."
+            }
+            require(cleanName.length in 2..80) { "Nama kanal studio harus 2-80 karakter." }
+            require(cleanProgram.length in 2..140) { "Judul program harus 2-140 karakter." }
+            require(cleanHost.length in 2..80) { "Nama host/sutradara harus 2-80 karakter." }
+            require(cleanStream.length in 5..500) { "URL stream utama minimal 5 karakter." }
+            require(cleanTicker.length in 5..600) { "Teks ticker minimal 5 karakter." }
+
+            val docRef = db.collection("live_channels").document()
+            docPath = docRef.path
+            val payload = mapOf(
+                "ownerId" to uid,
+                "name" to cleanName,
+                "programTitle" to cleanProgram,
+                "programHost" to cleanHost,
+                "streamUrl" to cleanStream,
+                "tickerText" to cleanTicker,
+                "scheduleSummary" to "LIVE NOW - Studio Multi-Kamera RTMP | Real-Time Director Switcher",
+                "viewerCount" to 1L,
+                "live" to true,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun registerOrUpdateCameraNode(
+        existingCameraId: String?,
+        channelId: String,
+        ownerName: String,
+        cameraName: String,
+        cameraRole: String,
+        deviceModel: String,
+        rtmpServerUrl: String,
+        streamKey: String,
+        playbackUrl: String?,
+        lensFacing: String,
+        resolution: String,
+        bitrateKbps: Long,
+        status: String,
+        audioMuted: Boolean
+    ): Result<String> {
+        var docPath = "live_cameras"
+        return try {
+            val uid = requireUserId()
+            val cleanChannelId = channelId.trim()
+            val cleanCameraName = cameraName.trim()
+            val cleanRole = cameraRole.trim().ifBlank { "Kamera Lapangan" }
+            val cleanModel = deviceModel.trim().ifBlank { "Android Phone" }.take(80)
+            val cleanRtmpUrl = rtmpServerUrl.trim()
+            val cleanStreamKey = streamKey.trim()
+            val cleanPlaybackUrl = playbackUrl?.trim()?.takeIf { it.isNotBlank() }?.take(500)
+
+            require(cleanChannelId.isNotBlank()) { "Pilih kanal siaran tujuan terlebih dahulu." }
+            require(cleanCameraName.length in 2..80) { "Nama kamera harus 2-80 karakter." }
+            require(cleanRole.length in 2..60) { "Peran kamera harus 2-60 karakter." }
+            require(cleanRtmpUrl.length in 5..500) { "URL server RTMP harus diisi (minimal 5 karakter)." }
+            require(cleanStreamKey.length in 2..140) { "Stream key RTMP minimal 2 karakter." }
+            require(lensFacing in listOf("back", "front")) { "Arah lensa tidak valid." }
+            require(resolution in listOf("480p", "720p", "1080p")) { "Resolusi tidak valid." }
+            require(status in listOf("standby", "on_air", "offline")) { "Status kamera tidak valid." }
+            val clampedBitrate = bitrateKbps.coerceIn(300L, 15000L)
+
+            if (!existingCameraId.isNullOrBlank()) {
+                val ref = db.collection("live_cameras").document(existingCameraId)
+                docPath = ref.path
+                val updates = mutableMapOf<String, Any>(
+                    "ownerName" to ownerName.trim().ifBlank { "Kameramen Nous One" }.take(80),
+                    "cameraName" to cleanCameraName,
+                    "cameraRole" to cleanRole,
+                    "deviceModel" to cleanModel,
+                    "rtmpServerUrl" to cleanRtmpUrl,
+                    "streamKey" to cleanStreamKey,
+                    "playbackUrl" to (cleanPlaybackUrl ?: FieldValue.delete()),
+                    "lensFacing" to lensFacing,
+                    "resolution" to resolution,
+                    "bitrateKbps" to clampedBitrate,
+                    "status" to status,
+                    "audioMuted" to audioMuted,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                ref.update(updates).await()
+                Result.success(existingCameraId)
+            } else {
+                val docRef = db.collection("live_cameras").document()
+                docPath = docRef.path
+                val payload = mapOf(
+                    "channelId" to cleanChannelId,
+                    "ownerId" to uid,
+                    "ownerName" to ownerName.trim().ifBlank { "Kameramen Nous One" }.take(80),
+                    "cameraName" to cleanCameraName,
+                    "cameraRole" to cleanRole,
+                    "deviceModel" to cleanModel,
+                    "rtmpServerUrl" to cleanRtmpUrl,
+                    "streamKey" to cleanStreamKey,
+                    "playbackUrl" to cleanPlaybackUrl,
+                    "lensFacing" to lensFacing,
+                    "resolution" to resolution,
+                    "bitrateKbps" to clampedBitrate,
+                    "status" to status,
+                    "audioMuted" to audioMuted,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null } as Map<String, Any>
+                docRef.set(payload).await()
+                Result.success(docRef.id)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCameraNodeStatus(cameraId: String, status: String): Result<Unit> {
+        val docPath = "live_cameras/$cameraId"
+        return try {
+            requireUserId()
+            require(status in listOf("standby", "on_air", "offline"))
+            db.collection("live_cameras").document(cameraId).update(
+                mapOf(
+                    "status" to status,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun switchActiveBroadcastCamera(
+        channel: LiveChannel,
+        targetCamera: LiveCameraNode,
+        allCamerasInChannel: List<LiveCameraNode>
+    ): Result<Unit> {
+        var docPath = "live_cameras/${targetCamera.id}"
+        return try {
+            val uid = requireUserId()
+            val isChannelDirector = channel.ownerId == uid || isAdminUser()
+
+            // Demote currently on_air cameras that this user is allowed to update
+            allCamerasInChannel
+                .filter { it.id != targetCamera.id && it.status == "on_air" }
+                .filter { isChannelDirector || it.ownerId == uid }
+                .forEach { other ->
+                    docPath = "live_cameras/${other.id}"
+                    db.collection("live_cameras").document(other.id).update(
+                        mapOf(
+                            "status" to "standby",
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+
+            if (isChannelDirector || targetCamera.ownerId == uid) {
+                docPath = "live_cameras/${targetCamera.id}"
+                db.collection("live_cameras").document(targetCamera.id).update(
+                    mapOf(
+                        "status" to "on_air",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                throw IllegalStateException("Hanya sutradara/pemilik kanal yang dapat menayangkan kamera perangkat lain.")
+            }
+
+            if (isChannelDirector) {
+                docPath = "live_channels/${channel.id}"
+                val channelUpdates = mutableMapOf<String, Any>(
+                    "activeCameraId" to targetCamera.id,
+                    "activeCameraName" to targetCamera.cameraName.take(80),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                val targetPlayback = targetCamera.playbackUrl?.trim().orEmpty()
+                if (targetPlayback.startsWith("http://", ignoreCase = true) ||
+                    targetPlayback.startsWith("https://", ignoreCase = true)
+                ) {
+                    channelUpdates["streamUrl"] = targetPlayback.take(500)
+                }
+                db.collection("live_channels").document(channel.id).update(channelUpdates).await()
+            }
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCameraNode(cameraId: String): Result<Unit> {
+        val docPath = "live_cameras/$cameraId"
+        return try {
+            requireUserId()
+            db.collection("live_cameras").document(cameraId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertEditorialBoxEntry(
+        entryId: String?,
+        section: String,
+        roleTitle: String,
+        memberName: String,
+        sortOrder: Long,
+        active: Boolean
+    ): Result<String> {
+        var docPath = "editorial_box"
+        return try {
+            val uid = requireUserId()
+            val cleanSection = if (section == "kontak") "kontak" else "pimpinan"
+            val cleanRole = roleTitle.trim()
+            val cleanMember = memberName.trim()
+            val safeOrder = sortOrder.coerceIn(0L, 1000L)
+            require(cleanRole.length in 2..100) { "Jabatan / label harus 2-100 karakter." }
+            require(cleanMember.length in 1..160) { "Nama / detail wajib diisi (maksimal 160 karakter)." }
+
+            if (!entryId.isNullOrBlank()) {
+                val ref = db.collection("editorial_box").document(entryId)
+                docPath = ref.path
+                val existingSnap = ref.get().await()
+                if (existingSnap.exists()) {
+                    ref.update(
+                        mapOf(
+                            "section" to cleanSection,
+                            "roleTitle" to cleanRole,
+                            "memberName" to cleanMember,
+                            "sortOrder" to safeOrder,
+                            "active" to active,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    val payload = mapOf(
+                        "createdBy" to uid,
+                        "section" to cleanSection,
+                        "roleTitle" to cleanRole,
+                        "memberName" to cleanMember,
+                        "sortOrder" to safeOrder,
+                        "active" to active,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    ref.set(payload).await()
+                }
+                Result.success(entryId)
+            } else {
+                val docRef = db.collection("editorial_box").document()
+                docPath = docRef.path
+                val payload = mapOf(
+                    "createdBy" to uid,
+                    "section" to cleanSection,
+                    "roleTitle" to cleanRole,
+                    "memberName" to cleanMember,
+                    "sortOrder" to safeOrder,
+                    "active" to active,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+                Result.success(docRef.id)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateEditorialBoxSortOrders(orderedEntries: List<Pair<String, Long>>): Result<Unit> {
+        val firstId = orderedEntries.firstOrNull()?.first ?: return Result.success(Unit)
+        val docPath = "editorial_box/$firstId"
+        return try {
+            requireUserId()
+            val batch = db.batch()
+            orderedEntries.forEach { (id, order) ->
+                val ref = db.collection("editorial_box").document(id)
+                batch.update(
+                    ref,
+                    mapOf(
+                        "sortOrder" to order.coerceIn(0L, 1000L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteEditorialBoxEntry(entryId: String): Result<Unit> {
+        val docPath = "editorial_box/$entryId"
+        return try {
+            requireUserId()
+            db.collection("editorial_box").document(entryId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resetEditorialBoxDefaults(): Result<Unit> {
+        val docPath = "editorial_box"
+        return try {
+            val uid = requireUserId()
+            val existingMine = db.collection("editorial_box").whereEqualTo("createdBy", uid).get().await()
+            existingMine.documents.forEach { doc ->
+                doc.reference.delete().await()
+            }
+            seedInitialEditorialBox(uid)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertSimulcastTarget(
+        targetId: String?,
+        channelId: String,
+        platform: String,
+        label: String,
+        rtmpServerUrl: String,
+        streamKey: String,
+        watchUrl: String?,
+        enabled: Boolean
+    ): Result<String> {
+        var docPath = "simulcast_targets"
+        return try {
+            val uid = requireUserId()
+            val cleanChannelId = channelId.trim()
+            val cleanPlatform = if (platform in listOf("youtube", "tiktok", "facebook", "instagram", "custom")) {
+                platform
+            } else {
+                "custom"
+            }
+            val cleanLabel = label.trim().ifBlank {
+                SimulcastPlatform.fromKey(cleanPlatform)?.displayName ?: "Platform RTMP"
+            }.take(80)
+            val cleanRtmpUrl = rtmpServerUrl.trim()
+            val cleanKey = streamKey.trim()
+            val cleanWatch = watchUrl?.trim()?.takeIf { it.isNotBlank() }?.take(500)
+
+            require(cleanChannelId.isNotBlank()) { "Kanal siaran tujuan wajib dipilih." }
+            require(cleanLabel.length in 2..80) { "Label platform harus 2-80 karakter." }
+            require(cleanRtmpUrl.length in 5..500) { "URL server RTMP/RTMPS harus diisi." }
+            require(cleanKey.length in 1..240) { "Stream key platform wajib diisi." }
+
+            if (!targetId.isNullOrBlank()) {
+                val ref = db.collection("simulcast_targets").document(targetId)
+                docPath = ref.path
+                val updates = mutableMapOf<String, Any>(
+                    "platform" to cleanPlatform,
+                    "label" to cleanLabel,
+                    "rtmpServerUrl" to cleanRtmpUrl,
+                    "streamKey" to cleanKey,
+                    "watchUrl" to (cleanWatch ?: FieldValue.delete()),
+                    "enabled" to enabled,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                ref.update(updates).await()
+                Result.success(targetId)
+            } else {
+                val docRef = db.collection("simulcast_targets").document()
+                docPath = docRef.path
+                val payload = mapOf(
+                    "channelId" to cleanChannelId,
+                    "ownerId" to uid,
+                    "platform" to cleanPlatform,
+                    "label" to cleanLabel,
+                    "rtmpServerUrl" to cleanRtmpUrl,
+                    "streamKey" to cleanKey,
+                    "watchUrl" to cleanWatch,
+                    "enabled" to enabled,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null } as Map<String, Any>
+                docRef.set(payload).await()
+                Result.success(docRef.id)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleSimulcastTargetEnabled(targetId: String, enabled: Boolean): Result<Unit> {
+        val docPath = "simulcast_targets/$targetId"
+        return try {
+            requireUserId()
+            db.collection("simulcast_targets").document(targetId).update(
+                mapOf(
+                    "enabled" to enabled,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSimulcastTarget(targetId: String): Result<Unit> {
+        val docPath = "simulcast_targets/$targetId"
+        return try {
+            requireUserId()
+            db.collection("simulcast_targets").document(targetId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateLiveChannelSimulcastLinks(
+        channelId: String,
+        youtubeLiveUrl: String?,
+        tiktokLiveUrl: String?,
+        facebookLiveUrl: String?,
+        instagramLiveUrl: String?
+    ): Result<Unit> {
+        val docPath = "live_channels/$channelId"
+        return try {
+            requireUserId()
+            val updates = mapOf<String, Any>(
+                "youtubeLiveUrl" to (youtubeLiveUrl?.trim()?.takeIf { it.isNotBlank() }?.take(500) ?: FieldValue.delete()),
+                "tiktokLiveUrl" to (tiktokLiveUrl?.trim()?.takeIf { it.isNotBlank() }?.take(500) ?: FieldValue.delete()),
+                "facebookLiveUrl" to (facebookLiveUrl?.trim()?.takeIf { it.isNotBlank() }?.take(500) ?: FieldValue.delete()),
+                "instagramLiveUrl" to (instagramLiveUrl?.trim()?.takeIf { it.isNotBlank() }?.take(500) ?: FieldValue.delete()),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("live_channels").document(channelId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun incrementLiveViewerCount(channelId: String): Result<Unit> {
+        if (auth.currentUser == null) return Result.success(Unit)
+        val docPath = "live_channels/$channelId"
+        return try {
+            db.collection("live_channels").document(channelId).update(
+                mapOf(
+                    "viewerCount" to FieldValue.increment(1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+}
+
+object EditorialBoxDefaults {
+    val entries: List<EditorialBoxEntry> = listOf(
+        EditorialBoxEntry(id = "ed_pimpinan_01", section = "pimpinan", roleTitle = "Pemimpin Umum", memberName = "Ir. Hendrawan Kusuma", sortOrder = 1L, active = true),
+        EditorialBoxEntry(id = "ed_pimpinan_02", section = "pimpinan", roleTitle = "Pemimpin Redaksi / Penanggung Jawab", memberName = "Dr. Ratna Sari Dewi, M.Si.", sortOrder = 2L, active = true),
+        EditorialBoxEntry(id = "ed_pimpinan_03", section = "pimpinan", roleTitle = "Wakil Pemimpin Redaksi", memberName = "Bima Prakoso", sortOrder = 3L, active = true),
+        EditorialBoxEntry(id = "ed_pimpinan_04", section = "pimpinan", roleTitle = "Redaktur Pelaksana TV & Streaming", memberName = "Raka Pradipta", sortOrder = 4L, active = true),
+        EditorialBoxEntry(id = "ed_pimpinan_05", section = "pimpinan", roleTitle = "Redaktur Pelaksana Portal Online", memberName = "Nadia Larasati", sortOrder = 5L, active = true),
+        EditorialBoxEntry(id = "ed_pimpinan_06", section = "pimpinan", roleTitle = "Koordinator Liputan Nasional", memberName = "Dimas Wicaksono", sortOrder = 6L, active = true),
+        EditorialBoxEntry(id = "ed_pimpinan_07", section = "pimpinan", roleTitle = "Kepala Desk Ekonomi & Bisnis", memberName = "Siti Rahmawati", sortOrder = 7L, active = true),
+        EditorialBoxEntry(id = "ed_pimpinan_08", section = "pimpinan", roleTitle = "Kepala Divisi Teknologi & Analitik", memberName = "Fajar Nugroho", sortOrder = 8L, active = true),
+        EditorialBoxEntry(id = "ed_kontak_01", section = "kontak", roleTitle = "Gedung Redaksi", memberName = "Menara Nous One Lt. 14-16, Jl. Jenderal Sudirman Kav. 52, Jakarta Selatan", sortOrder = 1L, active = true),
+        EditorialBoxEntry(id = "ed_kontak_02", section = "kontak", roleTitle = "Email Redaksi & Hak Jawab", memberName = "redaksi@nousonetv.id", sortOrder = 2L, active = true),
+        EditorialBoxEntry(id = "ed_kontak_03", section = "kontak", roleTitle = "Layanan Iklan & Advertorial", memberName = "bisnis@nousonetv.id", sortOrder = 3L, active = true),
+        EditorialBoxEntry(id = "ed_kontak_04", section = "kontak", roleTitle = "Telepon Newsroom", memberName = "(021) 5099-1001", sortOrder = 4L, active = true)
+    )
 }
 
 private object GuestEditorialFallback {
