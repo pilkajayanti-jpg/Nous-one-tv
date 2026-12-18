@@ -72,6 +72,23 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Run Android unit tests
+        shell: bash
+        run: |
+          GRADLE_ARGS=(
+            ":app:testDebugUnitTest"
+            "--no-daemon"
+            "--no-configuration-cache"
+            "--max-workers=2"
+            "-Dorg.gradle.jvmargs=-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+          )
+          if [ -f gradle/wrapper/gradle-wrapper.jar ] && [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew "${GRADLE_ARGS[@]}"
+          else
+            gradle "${GRADLE_ARGS[@]}"
+          fi
+
       - name: Build Nous One TV Debug APK
         shell: bash
         run: |
