@@ -242,7 +242,7 @@ private fun MainNousOneShell(
     val adminUsername by viewModel.adminUsername.collectAsStateWithLifecycle()
     val isAdminAuthenticating by viewModel.isAdminAuthenticating.collectAsStateWithLifecycle()
 
-    var currentTabIndex by remember { mutableIntStateOf(0) }
+    var currentDestination by remember { mutableStateOf(MainDestination.HOME) }
     var studioOpenEditorSignal by remember { mutableIntStateOf(0) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
@@ -270,7 +270,7 @@ private fun MainNousOneShell(
                 MainDestination.HOME,
                 MainDestination.LIVE,
                 MainDestination.STUDIO,
-                MainDestination.CATEGORIES,
+                MainDestination.EDITORIAL_BOX,
                 MainDestination.ANALYTICS
             )
         } else {
@@ -299,8 +299,7 @@ private fun MainNousOneShell(
         } else if (!liveParam.isNullOrBlank()) {
             viewModel.closeArticle()
             viewModel.selectLiveChannel(liveParam)
-            val liveIdx = destinations.indexOf(MainDestination.LIVE)
-            if (liveIdx >= 0) currentTabIndex = liveIdx
+            currentDestination = MainDestination.LIVE
             onClearDeepLink()
         }
     }
@@ -321,8 +320,11 @@ private fun MainNousOneShell(
     }
 
     val allArticles = (articlesState as? UiState.Success)?.data ?: emptyList()
-    val activeArticle = remember(allArticles, selectedArticleId) {
-        selectedArticleId?.let { id -> allArticles.firstOrNull { it.id == id } }
+    val myArticles = (myArticlesState as? UiState.Success)?.data ?: emptyList()
+    val activeArticle = remember(allArticles, myArticles, selectedArticleId) {
+        selectedArticleId?.let { id ->
+            allArticles.firstOrNull { it.id == id } ?: myArticles.firstOrNull { it.id == id }
+        }
     }
     val activeAds = (activeAdsState as? UiState.Success)?.data ?: emptyList()
     val bookmarks = (bookmarksState as? UiState.Success)?.data ?: emptyList()
@@ -354,7 +356,11 @@ private fun MainNousOneShell(
             onAdClick = { ad -> viewModel.recordAdClick(ad.id) }
         )
     } else {
-        val safeTabIndex = currentTabIndex.coerceIn(0, destinations.lastIndex)
+        val activeDestination = if (currentDestination in destinations) {
+            currentDestination
+        } else {
+            destinations.first()
+        }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isCompactWidth = maxWidth < 600.dp
@@ -363,12 +369,11 @@ private fun MainNousOneShell(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 floatingActionButton = {
-                    if (destinations[safeTabIndex] == MainDestination.HOME) {
+                    if (activeDestination == MainDestination.HOME) {
                         ExtendedFloatingActionButton(
                             onClick = {
                                 studioOpenEditorSignal++
-                                val studioIdx = destinations.indexOf(MainDestination.STUDIO)
-                                if (studioIdx >= 0) currentTabIndex = studioIdx
+                                currentDestination = MainDestination.STUDIO
                             },
                             icon = { Icon(Icons.Default.Edit, contentDescription = null) },
                             text = { Text("Tulis Berita") },
@@ -385,8 +390,7 @@ private fun MainNousOneShell(
                         isAdminLoggedIn = isAdminLoggedIn,
                         onNotificationsClick = { showNotificationsSheet = true },
                         onLiveQuickClick = {
-                            val liveIdx = destinations.indexOf(MainDestination.LIVE)
-                            if (liveIdx >= 0) currentTabIndex = liveIdx
+                            currentDestination = MainDestination.LIVE
                         },
                         onProfileClick = {
                             if (viewModel.isSignedIn || isAdminLoggedIn) {
@@ -401,10 +405,10 @@ private fun MainNousOneShell(
                 bottomBar = {
                     if (isCompactWidth) {
                         NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                            destinations.forEachIndexed { index, dest ->
+                            destinations.forEach { dest ->
                                 NavigationBarItem(
-                                    selected = safeTabIndex == index,
-                                    onClick = { currentTabIndex = index },
+                                    selected = activeDestination == dest,
+                                    onClick = { currentDestination = dest },
                                     icon = { Icon(dest.icon, contentDescription = dest.label) },
                                     label = { Text(dest.label, maxLines = 1) },
                                     modifier = Modifier.testTag(dest.tag)
@@ -421,10 +425,10 @@ private fun MainNousOneShell(
                 ) {
                     if (!isCompactWidth) {
                         NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                            destinations.forEachIndexed { index, dest ->
+                            destinations.forEach { dest ->
                                 NavigationRailItem(
-                                    selected = safeTabIndex == index,
-                                    onClick = { currentTabIndex = index },
+                                    selected = activeDestination == dest,
+                                    onClick = { currentDestination = dest },
                                     icon = { Icon(dest.icon, contentDescription = dest.label) },
                                     label = { Text(dest.label) },
                                     modifier = Modifier.testTag(dest.tag)
@@ -434,7 +438,7 @@ private fun MainNousOneShell(
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                        when (destinations[safeTabIndex]) {
+                        when (activeDestination) {
                             MainDestination.HOME -> HomeNewsScreen(
                                 articlesState = articlesState,
                                 categoriesState = categoriesState,
@@ -459,8 +463,7 @@ private fun MainNousOneShell(
                                 onAdImpression = viewModel::recordAdImpression,
                                 onAdClick = { ad -> viewModel.recordAdClick(ad.id) },
                                 onOpenLiveTab = {
-                                    val liveIdx = destinations.indexOf(MainDestination.LIVE)
-                                    if (liveIdx >= 0) currentTabIndex = liveIdx
+                                    currentDestination = MainDestination.LIVE
                                 }
                             )
 
@@ -508,8 +511,7 @@ private fun MainNousOneShell(
                                 onRequireSignIn = { viewModel.requestSignInPrompt() },
                                 onSelectCategoryToRead = { catId ->
                                     viewModel.selectCategory(catId)
-                                    val homeIdx = destinations.indexOf(MainDestination.HOME)
-                                    if (homeIdx >= 0) currentTabIndex = homeIdx
+                                    currentDestination = MainDestination.HOME
                                 },
                                 onCreateCategory = viewModel::createCategory,
                                 onToggleCategoryActive = viewModel::toggleCategoryActive,
@@ -534,17 +536,26 @@ private fun MainNousOneShell(
 
                             MainDestination.STUDIO -> StudioRedaksiScreen(
                                 categoriesState = categoriesState,
+                                myCategoriesState = myCategoriesState,
                                 myArticlesState = myArticlesState,
                                 publishedArticlesState = articlesState,
                                 moderationCommentsState = moderationCommentsState,
                                 myAdsState = myAdsState,
                                 editorialBoxState = editorialBoxState,
+                                currentUserId = viewModel.currentUserId,
                                 isSubmitting = isSubmitting,
                                 isSignedIn = viewModel.isSignedIn,
                                 isAdminLoggedIn = isAdminLoggedIn,
                                 adminUsername = adminUsername,
                                 openEditorSignal = studioOpenEditorSignal,
                                 onRequireSignIn = { viewModel.requestSignInPrompt() },
+                                onSelectCategoryToRead = { catId ->
+                                    viewModel.selectCategory(catId)
+                                    currentDestination = MainDestination.HOME
+                                },
+                                onCreateCategory = viewModel::createCategory,
+                                onToggleCategoryActive = viewModel::toggleCategoryActive,
+                                onDeleteCategory = viewModel::deleteCategory,
                                 onPublishArticle = viewModel::publishArticle,
                                 onUpdateArticle = viewModel::updateArticle,
                                 onUpdateArticleStatus = viewModel::updateArticleStatus,

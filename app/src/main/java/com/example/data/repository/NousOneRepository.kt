@@ -75,7 +75,7 @@ class NousOneRepository(
                         art.copy(videoStreamUrl = VideoStreamHelper.resolveOptionalPlayableUrl(art.videoStreamUrl))
                     }
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-                if (list.isEmpty() && auth.currentUser == null) GuestEditorialFallback.articles else list
+                if (list.isEmpty()) GuestEditorialFallback.articles else list
             }
             .guardFirestoreErrors(null, OperationType.LIST, "articles")
 
@@ -106,7 +106,7 @@ class NousOneRepository(
             .map { snapshot ->
                 val list = snapshot.toObjects(Category::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     .sortedBy { it.sortOrder }
-                if (list.isEmpty() && auth.currentUser == null) GuestEditorialFallback.categories else list
+                if (list.isEmpty()) GuestEditorialFallback.categories else list
             }
             .guardFirestoreErrors(null, OperationType.LIST, "categories")
 
@@ -180,7 +180,7 @@ class NousOneRepository(
             .map { snapshot ->
                 val list = snapshot.toObjects(AdCampaign::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-                if (list.isEmpty() && auth.currentUser == null) GuestEditorialFallback.ads else list
+                if (list.isEmpty()) GuestEditorialFallback.ads else list
             }
             .guardFirestoreErrors(null, OperationType.LIST, "ads")
 
@@ -209,7 +209,7 @@ class NousOneRepository(
                 val list = snapshot.toObjects(LiveChannel::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     .map { ch -> ch.copy(streamUrl = VideoStreamHelper.resolvePlayableUrl(ch.streamUrl)) }
                     .sortedByDescending { it.viewerCount }
-                if (list.isEmpty() && auth.currentUser == null) GuestEditorialFallback.channels else list
+                if (list.isEmpty()) GuestEditorialFallback.channels else list
             }
             .guardFirestoreErrors(null, OperationType.LIST, "live_channels")
 
@@ -271,7 +271,7 @@ class NousOneRepository(
             .map { snapshot ->
                 val list = snapshot.toObjects(EditorialBoxEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     .sortedWith(compareBy<EditorialBoxEntry> { it.section }.thenBy { it.sortOrder })
-                if (list.isEmpty() && auth.currentUser == null) EditorialBoxDefaults.entries else list
+                if (list.isEmpty()) EditorialBoxDefaults.entries else list
             }
             .guardFirestoreErrors(null, OperationType.LIST, "editorial_box")
 
@@ -299,7 +299,7 @@ class NousOneRepository(
             .map { snapshot ->
                 val list = snapshot.toObjects(NewsNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-                if (list.isEmpty() && auth.currentUser == null) GuestEditorialFallback.notifications else list
+                if (list.isEmpty()) GuestEditorialFallback.notifications else list
             }
             .guardFirestoreErrors(null, OperationType.LIST, "notifications")
 
@@ -1633,7 +1633,7 @@ object EditorialBoxDefaults {
     )
 }
 
-private object GuestEditorialFallback {
+internal object GuestEditorialFallback {
     val categories = listOf(
         Category(id = "cat_nasional", name = "Nasional", slug = "nasional", colorHex = "#00B4D8", active = true, sortOrder = 1L),
         Category(id = "cat_politik", name = "Politik", slug = "politik", colorHex = "#E50914", active = true, sortOrder = 2L),

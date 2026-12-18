@@ -514,16 +514,17 @@ private fun WpPostRowCard(
 
                 Spacer(modifier = Modifier.weight(1f))
 
+                IconButton(onClick = onPreview) {
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = "Lihat Pratinjau Pos",
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
                 if (post.status == "published") {
-                    IconButton(onClick = onPreview, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.Visibility,
-                            contentDescription = "Lihat Pos",
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IconButton(onClick = onCopyLink, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onCopyLink) {
                         Icon(
                             imageVector = Icons.Default.Link,
                             contentDescription = "Salin Link Pos",
@@ -535,9 +536,7 @@ private fun WpPostRowCard(
 
                 IconButton(
                     onClick = onPrint,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("wp_print_post_${post.id}")
+                    modifier = Modifier.testTag("wp_print_post_${post.id}")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Print,
@@ -547,7 +546,7 @@ private fun WpPostRowCard(
                     )
                 }
 
-                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onDelete) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Hapus Pos",

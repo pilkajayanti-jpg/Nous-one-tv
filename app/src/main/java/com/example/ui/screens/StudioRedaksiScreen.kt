@@ -86,6 +86,7 @@ import com.example.data.model.Comment
 import com.example.data.model.EditorialBoxEntry
 import com.example.data.model.UiState
 import com.example.data.repository.EditorialBoxDefaults
+import com.example.data.repository.GuestEditorialFallback
 import com.example.ui.theme.BroadcastElectricCyan
 import com.example.ui.theme.BroadcastLiveRed
 import com.example.ui.theme.BroadcastNavy
@@ -100,17 +101,23 @@ import java.util.Locale
 @Composable
 fun StudioRedaksiScreen(
     categoriesState: UiState<List<Category>>,
+    myCategoriesState: UiState<List<Category>> = UiState.Success(emptyList()),
     myArticlesState: UiState<List<Article>>,
     publishedArticlesState: UiState<List<Article>>,
     moderationCommentsState: UiState<List<Comment>>,
     myAdsState: UiState<List<AdCampaign>>,
     editorialBoxState: UiState<List<EditorialBoxEntry>> = UiState.Success(EditorialBoxDefaults.entries),
+    currentUserId: String? = null,
     isSubmitting: Boolean,
     isSignedIn: Boolean,
     isAdminLoggedIn: Boolean = false,
     adminUsername: String? = null,
     openEditorSignal: Int = 0,
     onRequireSignIn: () -> Unit,
+    onSelectCategoryToRead: (String) -> Unit = {},
+    onCreateCategory: (String, String, Long, () -> Unit) -> Unit = { _, _, _, onDone -> onDone() },
+    onToggleCategoryActive: (String, Boolean) -> Unit = { _, _ -> },
+    onDeleteCategory: (String) -> Unit = {},
     onPublishArticle: (
         title: String,
         summary: String,
@@ -197,6 +204,7 @@ fun StudioRedaksiScreen(
     val subTabs = listOf(
         "Dasbor & Pos",
         if (editingArticle != null) "Sunting Pos" else "+ Tulis Pos / Video",
+        "Kategori",
         "Moderasi Komentar",
         "Iklan & Advertorial",
         "Box Redaksi"
@@ -262,7 +270,7 @@ fun StudioRedaksiScreen(
                     }
                 }
             }
-        } else if (!isSignedIn && selectedSubTab in listOf(2, 3)) {
+        } else if (!isSignedIn && selectedSubTab in listOf(3, 4)) {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 modifier = Modifier
@@ -320,7 +328,7 @@ fun StudioRedaksiScreen(
             )
             1 -> WpPostEditorScreen(
                 editingArticle = editingArticle,
-                categories = (categoriesState as? UiState.Success)?.data ?: emptyList(),
+                categories = ((categoriesState as? UiState.Success)?.data).orEmpty().ifEmpty { GuestEditorialFallback.categories },
                 isSubmitting = isSubmitting,
                 onCancelEdit = {
                     editingArticle = null
@@ -375,12 +383,25 @@ fun StudioRedaksiScreen(
                     }
                 }
             )
-            2 -> ModerationQueueTab(
+            2 -> CategoriesContent(
+                categoriesState = categoriesState,
+                myCategoriesState = myCategoriesState,
+                articlesState = publishedArticlesState,
+                currentUserId = currentUserId,
+                isSignedIn = isSignedIn,
+                isAdminLoggedIn = isAdminLoggedIn,
+                showInlineAddButton = true,
+                onSelectCategoryToRead = onSelectCategoryToRead,
+                onCreateCategory = onCreateCategory,
+                onToggleCategoryActive = onToggleCategoryActive,
+                onDeleteCategory = onDeleteCategory
+            )
+            3 -> ModerationQueueTab(
                 moderationState = moderationCommentsState,
                 onModerate = onModerateComment,
                 onDelete = onDeleteComment
             )
-            3 -> AdsAndAdvertorialTab(
+            4 -> AdsAndAdvertorialTab(
                 myAdsState = myAdsState,
                 isSubmitting = isSubmitting,
                 onCreateAd = onCreateAdCampaign,
@@ -836,8 +857,19 @@ fun EditorialBoxTab(
     val canEdit = isSignedIn || isAdminLoggedIn
     var isArrangeMode by remember { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<EditorialBoxEntry?>(null) }
+    var pendingAuthEntry by remember { mutableStateOf<EditorialBoxEntry?>(null) }
     var showAddOrEditDialog by remember { mutableStateOf(false) }
     var dialogInitialSection by remember { mutableStateOf("pimpinan") }
+
+    LaunchedEffect(canEdit, pendingAuthEntry) {
+        val target = pendingAuthEntry
+        if (canEdit && target != null) {
+            editingEntry = target
+            dialogInitialSection = target.section
+            pendingAuthEntry = null
+            showAddOrEditDialog = true
+        }
+    }
 
     val allEntries = when (editorialBoxState) {
         is UiState.Success -> editorialBoxState.data
@@ -1040,7 +1072,10 @@ fun EditorialBoxTab(
                 entries = pimpinanEntries,
                 canEdit = canEdit,
                 isArrangeMode = isArrangeMode && canEdit,
-                onRequireEditAuth = { onOpenAdminLogin?.invoke() },
+                onRequireEditAuth = { entry ->
+                    pendingAuthEntry = entry
+                    onOpenAdminLogin?.invoke()
+                },
                 onMoveUp = { onMoveEntry(it, true) },
                 onMoveDown = { onMoveEntry(it, false) },
                 onEdit = {
@@ -1058,7 +1093,10 @@ fun EditorialBoxTab(
                 entries = kontakEntries,
                 canEdit = canEdit,
                 isArrangeMode = isArrangeMode && canEdit,
-                onRequireEditAuth = { onOpenAdminLogin?.invoke() },
+                onRequireEditAuth = { entry ->
+                    pendingAuthEntry = entry
+                    onOpenAdminLogin?.invoke()
+                },
                 onMoveUp = { onMoveEntry(it, true) },
                 onMoveDown = { onMoveEntry(it, false) },
                 onEdit = {
@@ -1211,7 +1249,7 @@ private fun EditorialRoleCard(
     entries: List<EditorialBoxEntry>,
     canEdit: Boolean = false,
     isArrangeMode: Boolean = false,
-    onRequireEditAuth: () -> Unit = {},
+    onRequireEditAuth: (EditorialBoxEntry) -> Unit = {},
     onMoveUp: (EditorialBoxEntry) -> Unit = {},
     onMoveDown: (EditorialBoxEntry) -> Unit = {},
     onEdit: (EditorialBoxEntry) -> Unit = {},
@@ -1228,13 +1266,11 @@ private fun EditorialRoleCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                if (canEdit) {
-                    Text(
-                        text = "Ketuk baris untuk edit",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
+                Text(
+                    text = if (canEdit) "Ketuk baris untuk edit" else "Ketuk untuk masuk & edit",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
             }
             HorizontalDivider()
             if (entries.isEmpty()) {
@@ -1249,7 +1285,7 @@ private fun EditorialRoleCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                if (canEdit) onEdit(entry) else onRequireEditAuth()
+                                if (canEdit) onEdit(entry) else onRequireEditAuth(entry)
                             }
                             .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1307,7 +1343,7 @@ private fun EditorialRoleCard(
 
                             IconButton(
                                 onClick = {
-                                    if (canEdit) onEdit(entry) else onRequireEditAuth()
+                                    if (canEdit) onEdit(entry) else onRequireEditAuth(entry)
                                 },
                                 modifier = Modifier.testTag(
                                     if (canEdit) "edit_editorial_${entry.id}" else "locked_edit_editorial_${entry.id}"

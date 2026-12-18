@@ -18,6 +18,7 @@ import com.example.data.model.ThemeMode
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.repository.EditorialBoxDefaults
+import com.example.data.repository.GuestEditorialFallback
 import com.example.data.repository.NousOneRepository
 import com.example.data.repository.ThemePreferencesRepository
 import com.example.util.AdminAuthManager
@@ -155,7 +156,7 @@ class NousOneViewModel(
     val isAdminAuthenticating: StateFlow<Boolean> = _isAdminAuthenticating.asStateFlow()
 
     val articlesState: StateFlow<UiState<List<Article>>> = combine(
-        repository.observePublishedArticles(),
+        repository.observePublishedArticles().catch { emit(GuestEditorialFallback.articles) },
         themePrefs.localArticlesFlow,
         themePrefs.localArticleViewDeltasFlow
     ) { cloudArticles, localArticles, viewDeltas ->
@@ -167,7 +168,7 @@ class NousOneViewModel(
     }.toUiStateFlow("Gagal memuat artikel berita")
 
     val myArticlesState: StateFlow<UiState<List<Article>>> = combine(
-        repository.observeMyArticles(currentUserId),
+        repository.observeMyArticles(currentUserId).catch { emit(emptyList()) },
         themePrefs.localArticlesFlow,
         themePrefs.localArticleViewDeltasFlow
     ) { cloudMine, localMine, viewDeltas ->
@@ -178,13 +179,17 @@ class NousOneViewModel(
     }.toUiStateFlow("Gagal memuat daftar pos redaksi")
 
     val categoriesState: StateFlow<UiState<List<Category>>> =
-        repository.observeCategories().toUiStateFlow("Gagal memuat kategori")
+        repository.observeCategories()
+            .catch { emit(GuestEditorialFallback.categories) }
+            .toUiStateFlow("Gagal memuat kategori")
 
     val myCategoriesState: StateFlow<UiState<List<Category>>> =
-        repository.observeMyCategories(currentUserId).toUiStateFlow("Gagal memuat kategori saya")
+        repository.observeMyCategories(currentUserId)
+            .catch { emit(emptyList()) }
+            .toUiStateFlow("Gagal memuat kategori saya")
 
     val liveChannelsState: StateFlow<UiState<List<LiveChannel>>> = combine(
-        repository.observeLiveChannels(),
+        repository.observeLiveChannels().catch { emit(GuestEditorialFallback.channels) },
         themePrefs.localSimulcastTargetsFlow,
         themePrefs.localLiveViewDeltasFlow
     ) { channels, localTargets, liveDeltas ->
@@ -209,8 +214,8 @@ class NousOneViewModel(
     }.toUiStateFlow("Gagal memuat kanal siaran langsung")
 
     val editorialBoxState: StateFlow<UiState<List<EditorialBoxEntry>>> = combine(
-        repository.observeEditorialBoxEntries(),
-        repository.observeMyEditorialBoxEntries(currentUserId),
+        repository.observeEditorialBoxEntries().catch { emit(EditorialBoxDefaults.entries) },
+        repository.observeMyEditorialBoxEntries(currentUserId).catch { emit(emptyList()) },
         themePrefs.localEditorialBoxFlow
     ) { publicEntries, myEntries, localOverride ->
         if (localOverride != null) {
@@ -226,13 +231,19 @@ class NousOneViewModel(
     }.toUiStateFlow("Gagal memuat susunan Box Redaksi")
 
     val activeAdsState: StateFlow<UiState<List<AdCampaign>>> =
-        repository.observeActiveAds().toUiStateFlow("Gagal memuat iklan")
+        repository.observeActiveAds()
+            .catch { emit(GuestEditorialFallback.ads) }
+            .toUiStateFlow("Gagal memuat iklan")
 
     val myAdsState: StateFlow<UiState<List<AdCampaign>>> =
-        repository.observeMyAds(currentUserId).toUiStateFlow("Gagal memuat kampanye iklan")
+        repository.observeMyAds(currentUserId)
+            .catch { emit(emptyList()) }
+            .toUiStateFlow("Gagal memuat kampanye iklan")
 
     val notificationsState: StateFlow<UiState<List<NewsNotification>>> =
-        repository.observeNotifications().toUiStateFlow("Gagal memuat notifikasi")
+        repository.observeNotifications()
+            .catch { emit(GuestEditorialFallback.notifications) }
+            .toUiStateFlow("Gagal memuat notifikasi")
 
     val moderationCommentsState: StateFlow<UiState<List<Comment>>> =
         repository.observeModerationComments(currentUserId).toUiStateFlow("Gagal memuat antrean moderasi")
@@ -354,37 +365,34 @@ class NousOneViewModel(
 
     fun openArticle(articleId: String) {
         _selectedArticleId.value = articleId
-        if (ViewerTrackingHelper.markViewedIfNew(countedArticleViews, articleId)) {
-            viewModelScope.launch {
-                if (isSignedIn && !articleId.startsWith("local_art_")) {
-                    repository.incrementArticleMetric(articleId, "viewsCount")
-                } else {
-                    themePrefs.incrementLocalArticleView(articleId)
-                }
+        viewModelScope.launch {
+            if (isSignedIn && !articleId.startsWith("local_art_")) {
+                repository.incrementArticleMetric(articleId, "viewsCount")
+                    .onFailure { themePrefs.incrementLocalArticleView(articleId) }
+            } else {
+                themePrefs.incrementLocalArticleView(articleId)
             }
         }
     }
 
     fun recordVideoPlay(articleId: String) {
-        if (ViewerTrackingHelper.markViewedIfNew(countedVideoViews, articleId)) {
-            viewModelScope.launch {
-                if (isSignedIn && !articleId.startsWith("local_art_")) {
-                    repository.incrementArticleMetric(articleId, "viewsCount")
-                } else {
-                    themePrefs.incrementLocalArticleView(articleId)
-                }
+        viewModelScope.launch {
+            if (isSignedIn && !articleId.startsWith("local_art_")) {
+                repository.incrementArticleMetric(articleId, "viewsCount")
+                    .onFailure { themePrefs.incrementLocalArticleView(articleId) }
+            } else {
+                themePrefs.incrementLocalArticleView(articleId)
             }
         }
     }
 
     fun recordLiveWatch(channelId: String) {
-        if (ViewerTrackingHelper.markViewedIfNew(countedLiveViews, channelId)) {
-            viewModelScope.launch {
-                if (isSignedIn) {
-                    repository.incrementLiveViewerCount(channelId)
-                } else {
-                    themePrefs.incrementLocalLiveView(channelId)
-                }
+        viewModelScope.launch {
+            if (isSignedIn) {
+                repository.incrementLiveViewerCount(channelId)
+                    .onFailure { themePrefs.incrementLocalLiveView(channelId) }
+            } else {
+                themePrefs.incrementLocalLiveView(channelId)
             }
         }
     }
@@ -584,18 +592,20 @@ class NousOneViewModel(
         onPublished: (Article) -> Unit
     ) {
         val cleanTitle = title.trim()
-        val cleanSummary = summary.trim()
         val cleanContent = content.trim()
+        val cleanSummary = summary.trim().ifBlank {
+            cleanContent.replace(Regex("\\s+"), " ").take(160)
+        }
         if (cleanTitle.length !in 5..220) {
             _snackbarEvents.tryEmit("Judul harus 5-220 karakter.")
             return
         }
-        if (cleanSummary.length !in 5..500) {
-            _snackbarEvents.tryEmit("Ringkasan harus 5-500 karakter.")
-            return
-        }
         if (cleanContent.length !in 10..20000) {
             _snackbarEvents.tryEmit("Isi berita minimal 10 karakter.")
+            return
+        }
+        if (cleanSummary.length !in 5..500) {
+            _snackbarEvents.tryEmit("Ringkasan harus 5-500 karakter.")
             return
         }
         if (categoryId.isBlank()) {
@@ -711,8 +721,10 @@ class NousOneViewModel(
         onUpdated: (Article) -> Unit
     ) {
         val cleanTitle = title.trim()
-        val cleanSummary = summary.trim()
         val cleanContent = content.trim()
+        val cleanSummary = summary.trim().ifBlank {
+            cleanContent.replace(Regex("\\s+"), " ").take(160)
+        }
         val wordCount = cleanContent.split(Regex("\\s+")).size
         val effectiveAuthor = when {
             isSignedIn -> currentUserName
@@ -1090,6 +1102,22 @@ class NousOneViewModel(
         viewModelScope.launch {
             _isSubmitting.value = true
             val currentList = (editorialBoxState.value as? UiState.Success)?.data ?: EditorialBoxDefaults.entries
+            val id = entryId?.takeIf { it.isNotBlank() } ?: "ed_local_${System.currentTimeMillis()}"
+            val updatedEntry = EditorialBoxEntry(
+                id = id,
+                createdBy = currentUserId ?: "local_admin",
+                section = cleanSection,
+                roleTitle = cleanRole.take(100),
+                memberName = cleanMember.take(160),
+                sortOrder = sortOrder.coerceIn(0L, 1000L),
+                active = active
+            )
+            val next = if (currentList.any { it.id == id }) {
+                currentList.map { if (it.id == id) updatedEntry else it }
+            } else {
+                currentList + updatedEntry
+            }.sortedWith(compareBy<EditorialBoxEntry> { it.section }.thenBy { it.sortOrder })
+
             val cloudSaved = if (isSignedIn) {
                 val res = repository.upsertEditorialBoxEntry(
                     entryId = entryId,
@@ -1100,7 +1128,9 @@ class NousOneViewModel(
                     active = active
                 )
                 if (res.isSuccess) {
-                    themePrefs.clearLocalEditorialBox()
+                    if (themePrefs.localEditorialBoxFlow.first() != null) {
+                        themePrefs.saveLocalEditorialBox(next)
+                    }
                     _snackbarEvents.tryEmit("Nama & jabatan Box Redaksi diperbarui.")
                     onSaved()
                     true
@@ -1112,21 +1142,6 @@ class NousOneViewModel(
             }
 
             if (!cloudSaved) {
-                val id = entryId?.takeIf { it.isNotBlank() } ?: "ed_local_${System.currentTimeMillis()}"
-                val updatedEntry = EditorialBoxEntry(
-                    id = id,
-                    createdBy = "local_admin",
-                    section = cleanSection,
-                    roleTitle = cleanRole.take(100),
-                    memberName = cleanMember.take(160),
-                    sortOrder = sortOrder.coerceIn(0L, 1000L),
-                    active = active
-                )
-                val next = if (currentList.any { it.id == id }) {
-                    currentList.map { if (it.id == id) updatedEntry else it }
-                } else {
-                    currentList + updatedEntry
-                }.sortedWith(compareBy<EditorialBoxEntry> { it.section }.thenBy { it.sortOrder })
                 themePrefs.saveLocalEditorialBox(next)
                 _snackbarEvents.tryEmit("Nama & jabatan Box Redaksi tersimpan.")
                 onSaved()
@@ -1151,40 +1166,41 @@ class NousOneViewModel(
             val moved = sectionList.removeAt(idx)
             sectionList.add(targetIdx, moved)
 
-            if (isSignedIn && sectionList.all { it.createdBy == currentUserId || isDirectorAdmin }) {
-                val updates = sectionList.mapIndexed { index, item ->
-                    item.id to (index + 1L)
-                }
-                repository.updateEditorialBoxSortOrders(updates)
-                    .onSuccess { _snackbarEvents.tryEmit("Urutan Box Redaksi diperbarui.") }
-                    .onFailure { err ->
-                        _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal mengubah urutan Box Redaksi.")
-                    }
-            } else {
-                val reindexedSection = sectionList.mapIndexed { index, item ->
-                    item.copy(sortOrder = index + 1L)
-                }
-                val otherSections = allEntries.filter { it.section != entry.section }
-                themePrefs.saveLocalEditorialBox(
-                    (otherSections + reindexedSection).sortedWith(compareBy<EditorialBoxEntry> { it.section }.thenBy { it.sortOrder })
-                )
-                _snackbarEvents.tryEmit("Urutan Box Redaksi diperbarui.")
+            val reindexedSection = sectionList.mapIndexed { index, item ->
+                item.copy(sortOrder = index + 1L)
             }
+            val otherSections = allEntries.filter { it.section != entry.section }
+            val reorderedAll = (otherSections + reindexedSection)
+                .sortedWith(compareBy<EditorialBoxEntry> { it.section }.thenBy { it.sortOrder })
+
+            val cloudMoved = if (isSignedIn && sectionList.all { it.createdBy == currentUserId || isDirectorAdmin }) {
+                val updates = sectionList.mapIndexed { index, item -> item.id to (index + 1L) }
+                repository.updateEditorialBoxSortOrders(updates).isSuccess
+            } else {
+                false
+            }
+
+            if (!cloudMoved || themePrefs.localEditorialBoxFlow.first() != null) {
+                themePrefs.saveLocalEditorialBox(reorderedAll)
+            }
+            _snackbarEvents.tryEmit("Urutan Box Redaksi diperbarui.")
         }
     }
 
     fun deleteEditorialBoxEntry(entryId: String) {
         if (!requireEditorOrAdmin()) return
         viewModelScope.launch {
-            if (isSignedIn) {
-                repository.deleteEditorialBoxEntry(entryId)
-                    .onSuccess { _snackbarEvents.tryEmit("Baris Box Redaksi dihapus.") }
-                    .onFailure { err -> _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal menghapus baris.") }
+            val current = (editorialBoxState.value as? UiState.Success)?.data ?: EditorialBoxDefaults.entries
+            val filtered = current.filterNot { it.id == entryId }
+            val cloudDeleted = if (isSignedIn) {
+                repository.deleteEditorialBoxEntry(entryId).isSuccess
             } else {
-                val current = (editorialBoxState.value as? UiState.Success)?.data ?: EditorialBoxDefaults.entries
-                themePrefs.saveLocalEditorialBox(current.filterNot { it.id == entryId })
-                _snackbarEvents.tryEmit("Baris Box Redaksi dihapus.")
+                false
             }
+            if (!cloudDeleted || themePrefs.localEditorialBoxFlow.first() != null) {
+                themePrefs.saveLocalEditorialBox(filtered)
+            }
+            _snackbarEvents.tryEmit("Baris Box Redaksi dihapus.")
         }
     }
 
@@ -1193,12 +1209,9 @@ class NousOneViewModel(
         viewModelScope.launch {
             if (isSignedIn) {
                 repository.resetEditorialBoxDefaults()
-                    .onSuccess { _snackbarEvents.tryEmit("Susunan Box Redaksi dikembalikan ke bawaan.") }
-                    .onFailure { err -> _snackbarEvents.tryEmit(err.localizedMessage ?: "Gagal mereset Box Redaksi.") }
-            } else {
-                themePrefs.clearLocalEditorialBox()
-                _snackbarEvents.tryEmit("Susunan Box Redaksi dikembalikan ke bawaan.")
             }
+            themePrefs.clearLocalEditorialBox()
+            _snackbarEvents.tryEmit("Susunan Box Redaksi dikembalikan ke bawaan.")
         }
     }
 

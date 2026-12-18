@@ -82,6 +82,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import com.example.data.model.Article
 import com.example.data.model.Category
+import com.example.data.repository.GuestEditorialFallback
 import com.example.ui.components.ArticleMediaImage
 import com.example.ui.theme.BroadcastElectricCyan
 import com.example.ui.theme.BroadcastLiveRed
@@ -119,12 +120,15 @@ fun WpPostEditorScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val effectiveCategories = remember(categories) {
+        categories.ifEmpty { GuestEditorialFallback.categories }
+    }
     var title by remember(editingArticle?.id) { mutableStateOf(editingArticle?.title ?: "") }
     var summary by remember(editingArticle?.id) { mutableStateOf(editingArticle?.summary ?: "") }
     var content by remember(editingArticle?.id) { mutableStateOf(editingArticle?.content ?: "") }
-    var selectedCat by remember(editingArticle?.id, categories) {
+    var selectedCat by remember(editingArticle?.id, effectiveCategories) {
         mutableStateOf(
-            categories.firstOrNull { it.id == editingArticle?.categoryId } ?: categories.firstOrNull()
+            effectiveCategories.firstOrNull { it.id == editingArticle?.categoryId } ?: effectiveCategories.firstOrNull()
         )
     }
     var articleType by remember(editingArticle?.id) { mutableStateOf(editingArticle?.articleType ?: "news") }
@@ -154,9 +158,8 @@ fun WpPostEditorScreen(
         }
     }
 
-    val chosenCat = selectedCat ?: categories.firstOrNull()
+    val chosenCat = selectedCat ?: effectiveCategories.firstOrNull()
     val canSave = title.trim().length >= 5 &&
-        summary.trim().length >= 5 &&
         content.trim().length >= 10 &&
         chosenCat != null &&
         !isSubmitting &&
@@ -177,10 +180,12 @@ fun WpPostEditorScreen(
 
     fun submitWithStatus(targetStatus: String) {
         val cat = chosenCat ?: return
+        val effectiveSummary = summary.trim()
+            .ifBlank { content.trim().replace(Regex("\\s+"), " ").take(160) }
         onSavePost(
             editingArticle?.id,
             title,
-            summary,
+            effectiveSummary,
             content,
             cat.id,
             cat.name,
@@ -251,7 +256,7 @@ fun WpPostEditorScreen(
 
                 IconButton(
                     onClick = { showFullPreviewDialog = true },
-                    enabled = title.isNotBlank() || content.isNotBlank()
+                    modifier = Modifier.testTag("wp_preview_post_button")
                 ) {
                     Icon(Icons.Default.Preview, contentDescription = "Pratinjau Pos")
                 }
@@ -278,6 +283,20 @@ fun WpPostEditorScreen(
                         )
                     }
                 }
+            }
+        }
+
+        if (!canSave && !isSubmitting && !isCompressingImage) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Lengkapi judul (min. 5 karakter) & naskah berita (min. 10 karakter) atau pilih Template Cepat untuk menerbitkan.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
             }
         }
 
@@ -326,7 +345,7 @@ fun WpPostEditorScreen(
                             title = title,
                             summary = summary,
                             wordCount = wordCount,
-                            categories = categories,
+                            categories = effectiveCategories,
                             selectedCat = selectedCat,
                             onSelectCat = { selectedCat = it },
                             articleType = articleType,
@@ -377,7 +396,7 @@ fun WpPostEditorScreen(
                         title = title,
                         summary = summary,
                         wordCount = wordCount,
-                        categories = categories,
+                        categories = effectiveCategories,
                         selectedCat = selectedCat,
                         onSelectCat = { selectedCat = it },
                         articleType = articleType,
@@ -454,8 +473,20 @@ fun WpPostEditorScreen(
                                 .clip(RoundedCornerShape(10.dp))
                         )
                     }
+                    if (videoStreamUrl.isNotBlank()) {
+                        WpInlineVideoPreview(
+                            streamUrl = videoStreamUrl.trim(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f)
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                    }
+                    val previewSummary = summary.trim().ifBlank {
+                        content.trim().replace(Regex("\\s+"), " ").take(160)
+                    }
                     Text(
-                        text = summary.ifBlank { "(Belum ada ringkasan)" },
+                        text = previewSummary.ifBlank { "(Belum ada ringkasan)" },
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -871,8 +902,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editorSidebarItems(
                 ) {
                     Text("Gambar Unggulan (Featured Image)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     if (uploadedImageData != null) {
-                        IconButton(onClick = onRemovePhoto, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Hapus foto")
+                        IconButton(onClick = onRemovePhoto) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Hapus foto",
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -984,11 +1019,13 @@ private fun WpInlineVideoPreview(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val resolvedUrl = remember(streamUrl) {
+    val initialUrl = remember(streamUrl) {
         VideoStreamHelper.resolvePlayableUrl(streamUrl)
             .ifBlank { VideoStreamHelper.FALLBACK_STREAM_URL }
     }
-    var playbackError by remember(resolvedUrl) { mutableStateOf<String?>(null) }
+    var currentUrl by remember(initialUrl) { mutableStateOf(initialUrl) }
+    var attemptedFallback by remember(initialUrl) { mutableStateOf(false) }
+    var playbackError by remember(initialUrl) { mutableStateOf<String?>(null) }
 
     val exoPlayer = remember(context) {
         VideoStreamHelper.buildResilientExoPlayer(
@@ -998,10 +1035,15 @@ private fun WpInlineVideoPreview(
         )
     }
 
-    DisposableEffect(exoPlayer, resolvedUrl) {
+    DisposableEffect(exoPlayer, initialUrl) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                playbackError = "Video pratinjau gagal dimuat (${error.errorCodeName})."
+                if (!attemptedFallback && currentUrl != VideoStreamHelper.FALLBACK_STREAM_URL) {
+                    attemptedFallback = true
+                    currentUrl = VideoStreamHelper.FALLBACK_STREAM_URL
+                } else {
+                    playbackError = "Video pratinjau gagal dimuat (${error.errorCodeName})."
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1014,9 +1056,9 @@ private fun WpInlineVideoPreview(
         onDispose { exoPlayer.removeListener(listener) }
     }
 
-    LaunchedEffect(resolvedUrl) {
+    LaunchedEffect(currentUrl) {
         playbackError = null
-        exoPlayer.setMediaItem(MediaItem.fromUri(resolvedUrl))
+        exoPlayer.setMediaItem(MediaItem.fromUri(currentUrl))
         exoPlayer.prepare()
         exoPlayer.play()
     }
@@ -1037,18 +1079,30 @@ private fun WpInlineVideoPreview(
             modifier = Modifier.fillMaxSize()
         )
         if (playbackError != null) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.78f))
                     .padding(12.dp),
-                contentAlignment = Alignment.Center
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     text = playbackError ?: "",
                     color = Color.White,
                     style = MaterialTheme.typography.bodySmall
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        playbackError = null
+                        exoPlayer.setMediaItem(MediaItem.fromUri(currentUrl))
+                        exoPlayer.prepare()
+                        exoPlayer.play()
+                    }
+                ) {
+                    Text("Putar Ulang", color = Color.White)
+                }
             }
         }
     }
