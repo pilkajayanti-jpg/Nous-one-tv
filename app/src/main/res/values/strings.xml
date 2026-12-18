@@ -18,4 +18,5 @@
     <string name="admin_password_label">Kata Sandi</string>
     <string name="admin_login_button">Masuk sebagai Admin</string>
     <string name="admin_logout_button">Keluar dari Sesi Admin</string>
+    <string name="default_web_client_id"></string>
 </resources>
