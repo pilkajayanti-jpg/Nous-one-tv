@@ -72,6 +72,10 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
+    if (clientId.isBlank()) {
+        onUnauthenticated()
+        return
+    }
     val googleIdOption = GetGoogleIdOption.Builder()
         .setFilterByAuthorizedAccounts(true)
         .setServerClientId(clientId)
@@ -177,6 +181,10 @@ fun onGoogleSignInClicked(
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
         onAuthError("Konfigurasi Google Sign-In tidak ditemukan.")
+        return
+    }
+    if (clientId.isBlank()) {
+        onAuthError("Login Google belum dikonfigurasi. Fitur lain yang tersedia tetap dapat digunakan.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
